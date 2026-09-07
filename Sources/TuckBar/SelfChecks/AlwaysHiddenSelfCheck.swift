@@ -76,6 +76,58 @@ enum AlwaysHiddenSelfCheck {
                 read: { initial }, resizeBoundary: { flag, _ in widened = flag; return 11 })
             check(!widened, "空完全隐藏组不扩大边界")
         } catch { check(false, "空组边界：\(error)") }
+        do {
+            widths = [a: 11, d: 11]
+            let absent = snapshot([a, "h", d, "v", t, "r"])
+            let record = empty.saved(items: absent, preserving: ["hidden": ["fixture:returning"]])
+            let arrivalOrder = ["returning", a, "h", d, "new-visible", "v", t, "r"]
+            let arrival = snapshot(arrivalOrder)
+            let live = empty.includingNewItems(arrival, divider: arrival.first { $0.id == d }!,
+                                               toggle: arrival.first { $0.id == t }!, saved: record)
+            check(live.hidden == ["returning", "h"] && live.visible.contains("new-visible") && live.alwaysHidden.isEmpty,
+                  "离线收纳应用回来按记录归组，全新显示项保持默认位置")
+            var current = arrival
+            var changes: [String] = []
+            for _ in 0..<3 {
+                let tucked = try await CollectionTransition.perform(groups: live, collapsed: true, actual: current,
+                    read: { snapshot(arrivalOrder) }, resizeBoundary: { hide, _ in
+                        changes.append(d); widths[d] = hide ? 5010 : 11; return widths[d]!
+                    })
+                check(tucked.first { $0.id == "returning" }!.frame.maxX < 0 &&
+                      tucked.first { $0.id == "v" }!.frame == arrival.first { $0.id == "v" }!.frame,
+                      "空完全隐藏边界左侧的回归成员正常收起且显示项不动")
+                current = try await CollectionTransition.perform(groups: live, collapsed: false, actual: tucked,
+                    read: { snapshot(arrivalOrder) }, resizeBoundary: { hide, _ in
+                        changes.append(d); widths[d] = hide ? 5010 : 11; return widths[d]!
+                    })
+            }
+            check(changes == Array(repeating: d, count: 6) && PreviewGeometry.sameLayout(current, arrival) && widths[a] == 11,
+                  "应用出现后三轮往返只改普通边界宽度，不移动应用或空边界")
+            let plain = ["returning", "h", d, "new-visible", "v", t, "r"]
+            for position in 0...plain.count {
+                var order = plain; order.insert(a, at: position)
+                try CollectionTransition.validateNative(groups: live, actual: snapshot(order))
+            }
+            check(true, "空完全隐藏边界的八种位置均不阻断合法普通收纳")
+            let offlineAlways = MenuGroups(visible: live.visible, hidden: live.hidden, alwaysHidden: ["offline-always"])
+            try CollectionTransition.validateNative(groups: offlineAlways, actual: arrival)
+            check(offlineAlways.alwaysHidden == ["offline-always"], "完全隐藏成员离线时边界暂时无作用，但仍保留其归属")
+            do {
+                let wrongVisible = snapshot(["new-visible", "returning", a, "h", d, "v", t, "r"])
+                try CollectionTransition.validateNative(groups: live, actual: wrongVisible)
+                check(false, "空边界豁免不能放过误藏显示成员")
+            } catch ArrangementFailure.layout { check(true, "仍拒绝把真实显示项藏入普通收纳") }
+            do {
+                let occupied = MenuGroups(visible: live.visible, hidden: live.hidden, alwaysHidden: ["private"])
+                try CollectionTransition.validateNative(groups: occupied, actual: snapshot(["returning", "private", a, "h", d, "new-visible", "v", t, "r"]))
+                check(false, "有成员的完全隐藏边界仍需保护普通组")
+            } catch ArrangementFailure.layout { check(true, "完全隐藏实际有成员时仍拒绝误藏普通收纳成员") }
+            var hideEmpty = true
+            let invalid = snapshot(["new-visible", "returning", a, "h", d, "v", t, "r"])
+            _ = try await CollectionTransition.perform(groups: live, collapsed: true, actual: invalid, boundaryID: a,
+                read: { invalid }, resizeBoundary: { hide, _ in hideEmpty = hide; return 11 })
+            check(!hideEmpty, "其他分区待恢复时仍可保持空边界展开，不重复触发无关校验")
+        } catch { check(false, "应用图标出现后的空边界回归：\(error)") }
         // A failed/cancelled gesture must not commit the proposed membership.
         let proposed = groups.moving("h", to: .before(a), section: .disabled)!
         do {

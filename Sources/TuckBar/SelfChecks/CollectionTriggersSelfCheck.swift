@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum CollectionTriggersSelfCheck {
     static func run() -> Int {
@@ -48,6 +48,34 @@ enum CollectionTriggersSelfCheck {
               "无阶段滚轮反转立即指定相反状态")
         check(gesture.target(deltaX: 0, deltaY: .nan, precise: true, timestamp: 6) == nil,
               "异常事件数据不会触发切换")
+        let screenB = CGRect(x: 0, y: 0, width: 1500, height: 1000)
+        let screenA = CGRect(x: -1800, y: -1200, width: 1800, height: 1200)
+        func host(_ id: CGWindowID, display: CGRect, shown: Bool = true) -> ItemWindow {
+            ItemWindow(id: id, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: "local.tuckbar.preview",
+                       frame: CGRect(x: display.maxX - 100, y: display.minY, width: 36, height: 30), layer: 25, isOnScreen: shown)
+        }
+        let pointA = CGPoint(x: -600, y: -1190), pointB = CGPoint(x: 800, y: 10)
+        let liveA = host(1, display: screenA), liveB = host(2, display: screenB)
+        check(MenuBarScrollRegion.display(at: pointA, displays: [screenB, screenA]) == screenA,
+              "事件按实际屏幕定位，支持左上方负坐标显示器")
+        check(MenuBarScrollRegion.contains(pointA, display: screenA, windows: [liveA, liveB], toggleLength: 26),
+              "B 屏有菜单栏时仍接受 A 屏当前可见菜单栏滑动，不要求先点击")
+        check(MenuBarScrollRegion.contains(pointB, display: screenB, windows: [liveA, liveB], toggleLength: 26),
+              "A 到 B 往返滑动同样有效，不将另一屏可见副本作为拦截条件")
+        check(MenuBarScrollRegion.contains(pointA, display: screenA, windows: [liveA, host(2, display: screenB, shown: false)], toggleLength: 26),
+              "切屏后旧屏宿主不可见不影响新屏滑动")
+        check(!MenuBarScrollRegion.contains(pointA, display: screenA, windows: [host(1, display: screenA, shown: false), liveB], toggleLength: 26),
+              "自动隐藏或全屏下不可见菜单栏不接受滑动")
+        check(!MenuBarScrollRegion.contains(CGPoint(x: -600, y: -1150), display: screenA, windows: [liveA], toggleLength: 26),
+              "实际菜单栏下方的滚动不触发，即使位于粗筛范围内")
+        check(MenuBarScrollRegion.display(at: CGPoint(x: 800, y: 200), displays: [screenB, screenA]) == nil,
+              "内容区域滚动在读取原生窗口之前排除")
+        let rightScreen = CGRect(x: 1500, y: 0, width: 1500, height: 1000)
+        check(!MenuBarScrollRegion.contains(CGPoint(x: 2000, y: 10), display: rightScreen, windows: [liveB], toggleLength: 26),
+              "同高度并排屏幕不借用另一屏幕的菜单栏宿主")
+        let unrelated = ItemWindow(id: 3, ownerPID: 70, ownerBundleID: "other.app", title: "TuckBar.Toggle", frame: liveA.frame, layer: 25)
+        check(!MenuBarScrollRegion.contains(pointA, display: screenA, windows: [unrelated], toggleLength: 26),
+              "其他应用的同名窗口不能冒充 TuckBar 菜单栏")
         return passed
     }
 }

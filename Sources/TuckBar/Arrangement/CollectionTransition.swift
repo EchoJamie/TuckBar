@@ -105,23 +105,23 @@ enum CollectionTransition {
     static func validateNative(groups: MenuGroups, actual: [MenuItem]) throws {
         let ids = LayoutRules.ordered(actual).map(\.id)
         guard Set(ids).count == ids.count,
-              let divider = ids.firstIndex(of: MenuGroups.dividerID),
+              ids.contains(MenuGroups.dividerID),
               let toggle = ids.firstIndex(of: MenuGroups.toggleID) else { throw ArrangementFailure.changed }
-        guard divider < toggle else { throw ArrangementFailure.layout }
-        if let always = ids.firstIndex(of: MenuGroups.alwaysDividerID) {
-            guard always < divider else { throw ArrangementFailure.layout }
-            let exempt = systemExemptions(actual)
-            guard Set(ids[..<always]).subtracting(exempt) == Set(groups.alwaysHidden).intersection(ids),
-                  Set(ids[(always + 1)..<divider]).subtracting(exempt) == Set(groups.hidden).intersection(ids),
-                  actual.filter({ (groups.hidden + groups.alwaysHidden).contains($0.id) }).allSatisfy(\.canHide) else {
+        let always = Set(groups.alwaysHidden).intersection(ids)
+        let hidden = Set(groups.hidden).intersection(ids)
+        let ignored = systemExemptions(actual).union(MenuGroups.controlIDs)
+        // Only boundaries with live members can hide anything. Check what
+        // each would conceal, without imposing positions on empty boundaries.
+        for (boundary, members, concealed) in [
+            (MenuGroups.alwaysDividerID, always, always),
+            (MenuGroups.dividerID, hidden, always.union(hidden))
+        ] where !members.isEmpty {
+            guard let index = ids.firstIndex(of: boundary) else { throw ArrangementFailure.changed }
+            guard index < toggle,
+                  Set(ids[..<index]).subtracting(ignored) == concealed,
+                  actual.filter({ members.contains($0.id) }).allSatisfy(\.canHide) else {
                 throw ArrangementFailure.layout
             }
-        } else {
-            guard groups.alwaysHidden.isEmpty else { throw ArrangementFailure.changed }
-            let liveHidden = Set(groups.hidden).intersection(ids)
-            guard !liveHidden.isEmpty else { return }
-            guard Set(ids[..<divider]).subtracting(systemExemptions(actual)) == liveHidden,
-                  actual.filter({ liveHidden.contains($0.id) }).allSatisfy(\.canHide) else { throw ArrangementFailure.changed }
         }
     }
 
@@ -131,11 +131,12 @@ enum CollectionTransition {
                         read: () async throws -> [MenuItem],
                         resizeBoundary: (Bool, [MenuItem]) throws -> CGFloat) async throws -> [MenuItem] {
         try Task.checkCancellation()
-        // Revealing must work even after a failed or interrupted edit.
-        if collapsed { try validateNative(groups: groups, actual: actual) }
         let members = boundaryID == MenuGroups.alwaysDividerID ? groups.alwaysHidden : groups.hidden
         let hidden = Set(members).intersection(actual.map(\.id))
         let shouldHide = collapsed && !hidden.isEmpty
+        // Revealing (including an empty boundary) cannot conceal another group
+        // and must remain available after a failed or interrupted edit.
+        if shouldHide { try validateNative(groups: groups, actual: actual) }
         let width = try resizeBoundary(shouldHide, actual)
         guard width.isFinite, width > 0 else { throw ArrangementFailure.changed }
         let beforeIDs = LayoutRules.ordered(actual).map(\.id)
@@ -182,6 +183,16 @@ enum CollectionTransition {
 /// Refresh known identities from native windows without querying every app's AX
 /// tree on each click. Any unknown/missing window falls back to full discovery.
 enum CollectionSnapshot {
+    static func canReuse(_ items: [MenuItem], controls: [MenuItem]) -> Bool {
+        guard Set(controls.map(\.id)) == MenuGroups.controlIDs else { return false }
+        return controls.allSatisfy { current in
+            guard let previous = items.first(where: { $0.id == current.id }),
+                  let old = previous.window, let window = current.window else { return false }
+            return old.id == window.id && old.ownerPID == window.ownerPID &&
+                old.ownerBundleID == window.ownerBundleID && previous.frame == current.frame
+        }
+    }
+
     /// Menu backgrounds and unbound, offscreen Control Center placeholders are
     /// not extras. Keep every known window (including anonymous collected icons)
     /// and every newly visible/named window so real changes still force discovery.

@@ -10,6 +10,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var globalScrollMonitor: Any?
     private var localScrollMonitor: Any?
     private var scrollGesture = MenuBarScrollGesture()
+    private var scrollDisplay: CGRect?
     var onSetCollapsed: ((Bool) -> Void)?
     var onToggle: (() -> Void)?
     var onOpen: (() -> Void)?
@@ -190,16 +191,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func handleScroll(_ event: NSEvent) {
         guard enabled, triggers.scroll, !isMenuOpen, NSEvent.pressedMouseButtons == 0,
-              event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-              let display, let host = hosts[MenuGroups.toggleID], host.isOnScreen else {
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             scrollGesture.reset(); return
         }
         let point = event.cgEvent?.location ?? Self.quartz(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
-        let band = CGRect(x: display.minX, y: display.minY, width: display.width, height: host.frame.height)
+        guard let eventDisplay = MenuBarScrollRegion.display(at: point, displays: NSScreen.screens.map({ Self.quartz($0.frame) })) else {
+            scrollGesture.reset(); scrollDisplay = nil; return
+        }
+        if scrollDisplay != eventDisplay { scrollGesture.reset(); scrollDisplay = eventDisplay }
         guard let target = scrollGesture.target(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas, timestamp: event.timestamp,
             began: event.phase.contains(.began), ended: !event.phase.intersection([.ended, .cancelled]).isEmpty,
-            momentum: !event.momentumPhase.isEmpty, eligible: band.contains(point)) else { return }
+            momentum: !event.momentumPhase.isEmpty) else { return }
+        // Check current visible replicas on the event's display, not the last
+        // display used for arrangement. Read once per intent, not per scroll tick.
+        guard MenuBarScrollRegion.contains(point, display: eventDisplay, windows: ItemWindow.readAll(),
+                                           toggleLength: toggleItem?.length ?? 26) else {
+            scrollGesture.reset(); return
+        }
         onSetCollapsed?(target)
     }
 

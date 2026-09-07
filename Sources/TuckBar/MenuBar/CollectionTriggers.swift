@@ -1,4 +1,23 @@
-import Foundation
+import AppKit
+
+enum MenuBarScrollRegion {
+    // Cheap prefilter before reading native windows, independent of cached hosts.
+    static func display(at point: CGPoint, displays: [CGRect]) -> CGRect? {
+        displays.first { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: min(64, $0.height)).contains(point) }
+    }
+
+    static func contains(_ point: CGPoint, display: CGRect, windows: [ItemWindow], toggleLength: CGFloat) -> Bool {
+        let toggles = windows.filter {
+            $0.isTuckBarControl && $0.isOnScreen && display.contains($0.frame) &&
+            $0.frame.maxY <= display.minY + 64 &&
+            $0.title != "TuckBar.Divider" && $0.title != "TuckBar.AlwaysHidden" &&
+            $0.frame.width >= toggleLength && $0.frame.width <= toggleLength + 12
+        }
+        return toggles.contains {
+            CGRect(x: display.minX, y: display.minY, width: display.width, height: $0.frame.maxY - display.minY).contains(point)
+        }
+    }
+}
 
 struct CollectionTriggerPreferences: Equatable {
     static let clickKey = "clickToToggle"

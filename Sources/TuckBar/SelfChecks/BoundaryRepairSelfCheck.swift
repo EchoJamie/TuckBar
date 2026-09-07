@@ -21,9 +21,10 @@ enum BoundaryRepairSelfCheck {
         let before = snapshot(order)
         do {
             try CollectionTransition.validateNative(groups: groups, actual: before)
-            check(false, "重现空完全隐藏边界插入普通收纳组")
-        } catch ArrangementFailure.layout { check(true, "既有分区错位独立报告，不误称拖动期间图标变化") }
-        catch { check(false, "应报告分区错位") }
+            // The old assertion mistook an inert empty boundary for a product
+            // constraint. Only a boundary which actually hides members matters.
+            check(true, "空完全隐藏边界插入普通收纳组不阻断日常收起")
+        } catch { check(false, "空完全隐藏边界不应制造分区错位") }
         do {
             var moved: [String] = []
             let repaired = try await CollectionBoundaryRepair.perform(groups: groups, actual: before,

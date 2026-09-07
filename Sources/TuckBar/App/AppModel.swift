@@ -224,6 +224,9 @@ final class AppModel: ObservableObject {
         guard enabled else { return }
         if toggleTarget != nil { toggleTarget = value; return }
         guard !isMoving else { return }
+        // Refresh the active host before choosing a display or reusing a layout.
+        // A scroll on another screen must not require a preceding click to do so.
+        let currentControls = bar.controls(in: ItemWindow.readMenuBar())
         let hideAlways = !editing || value
         if value == collapsed && hideAlways == alwaysCollapsed {
             let completion = collapseCompletion; collapseCompletion = nil; completion?()
@@ -251,7 +254,8 @@ final class AppModel: ObservableObject {
                     if target == collapsed && hideAlways == alwaysCollapsed { break }
                     let displayID = bar.displayID
                     var actual: [MenuItem]
-                    if !target, collapsed, let verifiedCollectionLayout { actual = verifiedCollectionLayout }
+                    if !target, collapsed, let verifiedCollectionLayout,
+                       CollectionSnapshot.canReuse(verifiedCollectionLayout, controls: currentControls) { actual = verifiedCollectionLayout }
                     else { actual = try await readCollectionArrangement(version: version) }
                     guard bar.displayID == displayID, let groups,
                           let divider = actual.first(where: { $0.id == MenuGroups.dividerID }),
