@@ -1,0 +1,114 @@
+import AppKit
+
+/// Layout and identity fixtures only. Never runs spacing writes or app restarts.
+enum BoundaryRepairSelfCheck {
+    @MainActor static func run() async -> Int {
+        var passed = 0
+        func check(_ result: @autoclosure () -> Bool, _ label: String) {
+            guard result() else { fputs("FAIL: \(label)\n", stderr); exit(1) }
+            passed += 1; print("PASS: \(label)")
+        }
+        let a = MenuGroups.alwaysDividerID, d = MenuGroups.dividerID, t = MenuGroups.toggleID
+        func snapshot(_ ids: [String], generation: Int = 1) -> [MenuItem] {
+            ids.enumerated().map { index, id in
+                let frame = CGRect(x: 100 + index * 28, y: 0, width: 28, height: 24)
+                return MenuItem(id: MenuGroups.controlIDs.contains(id) || generation == 1 ? id : "new-" + id,
+                    pid: pid_t(generation), bundleID: "fixture", appName: id, title: id, frame: frame, axIdentifier: id)
+            }
+        }
+        let groups = MenuGroups(visible: ["v", t, "r"], hidden: ["h1", "h2", "h3"])
+        var order = ["h1", "h2", a, "h3", d, "v", t, "r"]
+        let before = snapshot(order)
+        do {
+            try CollectionTransition.validateNative(groups: groups, actual: before)
+            check(false, "重现空完全隐藏边界插入普通收纳组")
+        } catch ArrangementFailure.layout { check(true, "既有分区错位独立报告，不误称拖动期间图标变化") }
+        catch { check(false, "应报告分区错位") }
+        do {
+            var moved: [String] = []
+            let repaired = try await CollectionBoundaryRepair.perform(groups: groups, actual: before,
+                read: { snapshot(order) }, move: { source, _, placement in
+                    moved.append(source.id)
+                    order = ArrangementTransaction.inserting(source.id, at: placement, into: order)!
+                })!
+            check(moved == [a], "空完全隐藏边界错位只移动该边界一次")
+            check(order.filter { !CollectionBoundaryRepair.boundaryIDs.contains($0) } == before.map(\.id).filter { !CollectionBoundaryRepair.boundaryIDs.contains($0) },
+                  "边界恢复保留所有应用图标及 TuckBar 的相对顺序")
+            var nativeMoves = 0
+            _ = try await CollectionBoundaryRepair.perform(groups: groups, actual: repaired, read: { repaired },
+                move: { _, _, _ in nativeMoves += 1 })
+            check(nativeMoves == 0, "有效分区不重复移动边界")
+            let proposed = groups.moving("h2", to: .before("v"), section: .visible)!
+            let after = try await ArrangementTransaction.applySingle(expected: proposed.nativeOrder(available: Set(order)),
+                first: ArrangementStep(sourceID: "h2", placement: .before("v")), actual: repaired,
+                read: { snapshot(order) }, move: { source, _, placement in
+                    order = ArrangementTransaction.inserting(source.id, at: placement, into: order)!
+                })
+            try CollectionTransition.validateNative(groups: proposed, actual: after)
+            check(order == [a, "h1", "h3", d, "h2", "v", t, "r"], "恢复后单次拖动可跨区且回读真实归属")
+        } catch { check(false, "边界恢复与后续拖动：\(error)") }
+
+        // Cover every separator placement without encoding the planner's steps.
+        do {
+            let groups = MenuGroups(visible: ["v", t, "r"], hidden: ["h"], alwaysHidden: ["p"])
+            let applications = ["p", "h", "v", t, "r"]
+            var cases = 0
+            for first in 0...applications.count {
+                var withA = applications; withA.insert(a, at: first)
+                for second in 0...withA.count {
+                    var physical = withA; physical.insert(d, at: second)
+                    var sources: [String] = []
+                    let result = try await CollectionBoundaryRepair.perform(groups: groups, actual: snapshot(physical),
+                        read: { snapshot(physical) }, move: { source, _, placement in
+                            sources.append(source.id)
+                            physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                        })
+                    guard let result, sources.count <= 2, Set(sources).isSubset(of: [a, d]),
+                          physical.filter({ ![a, d].contains($0) }) == applications else { throw ArrangementFailure.incomplete }
+                    try CollectionTransition.validateNative(groups: groups, actual: result)
+                    cases += 1
+                }
+            }
+            check(cases == 42, "42 种边界插入位置均只修复自身边界，保护三区归属")
+            let mixed = try CollectionBoundaryRepair.plan(groups: groups, actual: snapshot(["h", a, "p", d, "v", t, "r"]))
+            check(mixed == nil, "应用跨组交错时不能冒充只修边界即可恢复")
+            let allVisible = MenuGroups(visible: ["v", t, "r"], hidden: [])
+            var physical = ["v", d, t, a, "r"]
+            let result = try await CollectionBoundaryRepair.perform(groups: allVisible, actual: snapshot(physical),
+                read: { snapshot(physical) }, move: { source, _, placement in
+                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                })
+            check(result != nil && physical == [a, d, "v", t, "r"], "两组为空时边界修复不会把显示项误归隐藏")
+        } catch { check(false, "边界布局覆盖：\(error)") }
+
+        do {
+            var moves = 0
+            _ = try await CollectionBoundaryRepair.perform(groups: groups, actual: before,
+                read: { snapshot(["replacement", "h2", a, "h3", d, "v", t, "r"]) },
+                move: { _, _, _ in moves += 1 })
+            check(false, "修复期间身份再次变化必须停止")
+        } catch ArrangementFailure.changed { check(true, "修复期间图标替换仍拒绝使用失效身份") }
+        catch { check(false, "身份变化应报告 changed") }
+        do {
+            _ = try await CollectionBoundaryRepair.perform(groups: groups, actual: before, read: { before },
+                move: { _, _, _ in throw CancellationError() })
+            check(false, "取消修复必须停止")
+        } catch is CancellationError { check(groups.hidden == ["h1", "h2", "h3"], "取消边界修复不提交任何新分组") }
+        catch { check(false, "取消错误透传") }
+        do {
+            _ = try await CollectionBoundaryRepair.perform(groups: groups, actual: before, read: { before }, move: { _, _, _ in })
+            check(false, "系统未移动不得宣告恢复完成")
+        } catch ArrangementFailure.incomplete { check(true, "回读未确认边界到位时继续保留恢复入口") }
+        catch { check(false, "未移动应报告 incomplete") }
+
+        let saved = groups.saved(items: before, preserving: ["hidden": ["fixture:offline"]])
+        let replacements = snapshot(["h1", "h2", a, "h3", d, "v", t, "r"], generation: 2)
+        let restored = MenuGroups.initial(items: replacements, divider: replacements.first { $0.id == d }!,
+                                         toggle: replacements.first { $0.id == t }!, saved: saved)
+        check(restored.hidden == ["new-h1", "new-h2", "new-h3"] && restored.alwaysHidden.isEmpty,
+              "新进程身份按稳定组件键恢复分组，不按错位边界重新分组")
+        check(restored.saved(items: replacements, preserving: saved)["hidden"]?.contains("fixture:offline") == true,
+              "新身份同步仍保留离线成员")
+        return passed
+    }
+}

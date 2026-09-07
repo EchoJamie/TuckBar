@@ -1,0 +1,180 @@
+{
+  "name": "TuckBar",
+  "motif": "三个图标方块与收纳槽",
+  "master_source": {
+    "tool": "image_gen.imagegen",
+    "output": "exec-a5c87747-0587-460d-b103-cbd3d3ca7945.png",
+    "description": "原创青绿应用图标，保留原始生成文件；尺寸使用 sips 导出。"
+  },
+  "menu_bar_source": "Sources/TuckBar/Brand/BrandDrawing.swift，独立绘制的可缩放模板图形",
+  "exports_script": "scripts/export_brand.sh",
+  "files": [
+    {
+      "path": "AppIcon.icns",
+      "bytes": 1534325,
+      "sha256": "a66d6ac2d552e583ba1d75982bbd083c390bf265357dec9c940055527d46636d"
+    },
+    {
+      "path": "AppIcon.iconset/icon_128x128.png",
+      "bytes": 17661,
+      "sha256": "b063abcd0cc5c55820b277c6537d9b48bafbfb2b10b5ca73745f4707dda23084",
+      "pixel_size": [
+        128,
+        128
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_128x128@2x.png",
+      "bytes": 60885,
+      "sha256": "2da7fdea3f29cfc202ddc0496ab2440ebc3efeaba180a337401d37364800351f",
+      "pixel_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_16x16.png",
+      "bytes": 743,
+      "sha256": "3d402c135458d90dc67f11e68a11334f5687973149cb1adda046a1a60878266f",
+      "pixel_size": [
+        16,
+        16
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_16x16@2x.png",
+      "bytes": 1790,
+      "sha256": "73ae0d974cc13e38d243e437f8122d3b5028cb77149389f7de07059d32db1f07",
+      "pixel_size": [
+        32,
+        32
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_256x256.png",
+      "bytes": 60885,
+      "sha256": "2da7fdea3f29cfc202ddc0496ab2440ebc3efeaba180a337401d37364800351f",
+      "pixel_size": [
+        256,
+        256
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_256x256@2x.png",
+      "bytes": 233529,
+      "sha256": "bd05b4008188b5e905570603be560209a4d83ad04d23816c463a670f6b17761c",
+      "pixel_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_32x32.png",
+      "bytes": 1790,
+      "sha256": "73ae0d974cc13e38d243e437f8122d3b5028cb77149389f7de07059d32db1f07",
+      "pixel_size": [
+        32,
+        32
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_32x32@2x.png",
+      "bytes": 5296,
+      "sha256": "9a78db03a79c85f1c91c3fd00df97c30dee701c9f20e92a136358b6462ef76ed",
+      "pixel_size": [
+        64,
+        64
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_512x512.png",
+      "bytes": 233529,
+      "sha256": "bd05b4008188b5e905570603be560209a4d83ad04d23816c463a670f6b17761c",
+      "pixel_size": [
+        512,
+        512
+      ]
+    },
+    {
+      "path": "AppIcon.iconset/icon_512x512@2x.png",
+      "bytes": 917093,
+      "sha256": "e52e60667a8473264e5acf92eece2715441b64c4697ddb0235cd1e8bcd1443f7",
+      "pixel_size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "path": "Logo-Dark.png",
+      "bytes": 77855,
+      "sha256": "0ea97e689358306223157288ad1c5eeac1ba24d6783414e2742f8772334223e5",
+      "pixel_size": [
+        880,
+        280
+      ]
+    },
+    {
+      "path": "Logo-Light.png",
+      "bytes": 79135,
+      "sha256": "7cdaa5e3d3ed3fb372682f4ce3a632ebc018081a61420f753a55eea9a3ec6027",
+      "pixel_size": [
+        880,
+        280
+      ]
+    },
+    {
+      "path": "Master.png",
+      "bytes": 1067486,
+      "sha256": "9841e8ab6cc933080a47145ff50d6cfb5abaa1efe17a226a76a936f089e5ebdc",
+      "pixel_size": [
+        1254,
+        1254
+      ]
+    },
+    {
+      "path": "MenuBar-Expanded.png",
+      "bytes": 313,
+      "sha256": "52eba4190068e06a3f7647366c2d9cd5f80c8eeff66f00e7c2629468603bb96a",
+      "pixel_size": [
+        18,
+        18
+      ]
+    },
+    {
+      "path": "MenuBar-Expanded@2x.png",
+      "bytes": 519,
+      "sha256": "94d6e0f0e88b3af0d7ca151a0c5289aaccff4ca6c497c598e9aa81469fdedafb",
+      "pixel_size": [
+        36,
+        36
+      ]
+    },
+    {
+      "path": "MenuBar-Tucked.png",
+      "bytes": 311,
+      "sha256": "38132e3d527915fc0bd193d19263aa2c906a13807e6cf62f378edce56e6a5e67",
+      "pixel_size": [
+        18,
+        18
+      ]
+    },
+    {
+      "path": "MenuBar-Tucked@2x.png",
+      "bytes": 538,
+      "sha256": "6f8c91ee50488e532411330f4a95b4d1758a2ea37093dade3a35c45bf3f7eaef",
+      "pixel_size": [
+        36,
+        36
+      ]
+    },
+    {
+      "path": "Preview.png",
+      "bytes": 261029,
+      "sha256": "6bb9711e1e059d918840c63cd193ae6cf41efa2ed64dbf5aa9f1b5d202016223",
+      "pixel_size": [
+        1760,
+        840
+      ]
+    }
+  ]
+}
