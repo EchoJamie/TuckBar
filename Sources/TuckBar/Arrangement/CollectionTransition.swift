@@ -183,16 +183,6 @@ enum CollectionTransition {
 /// Refresh known identities from native windows without querying every app's AX
 /// tree on each click. Any unknown/missing window falls back to full discovery.
 enum CollectionSnapshot {
-    static func canReuse(_ items: [MenuItem], controls: [MenuItem]) -> Bool {
-        guard Set(controls.map(\.id)) == MenuGroups.controlIDs else { return false }
-        return controls.allSatisfy { current in
-            guard let previous = items.first(where: { $0.id == current.id }),
-                  let old = previous.window, let window = current.window else { return false }
-            return old.id == window.id && old.ownerPID == window.ownerPID &&
-                old.ownerBundleID == window.ownerBundleID && previous.frame == current.frame
-        }
-    }
-
     /// Menu backgrounds and unbound, offscreen Control Center placeholders are
     /// not extras. Keep every known window (including anonymous collected icons)
     /// and every newly visible/named window so real changes still force discovery.

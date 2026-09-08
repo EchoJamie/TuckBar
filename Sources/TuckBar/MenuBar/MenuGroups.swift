@@ -77,6 +77,17 @@ struct MenuGroups: Equatable {
         return result
     }
 
+    /// New icons start visible even if macOS inserts them into a hidden region.
+    /// Also completes placement left unfinished by an older version or a failed pickup.
+    func visibleArrivals(in items: [MenuItem]) -> [ArrangementStep] {
+        let ordered = LayoutRules.ordered(items)
+        guard let divider = ordered.firstIndex(where: { $0.id == Self.dividerID }) else { return [] }
+        let visibleIDs = Set(visible)
+        return ordered[..<divider].reversed().filter {
+            visibleIDs.contains($0.id) && !Self.controlIDs.contains($0.id) && $0.canHide
+        }.map { ArrangementStep(sourceID: $0.id, placement: .after(Self.dividerID)) }
+    }
+
     /// Native width-only switching keeps this physical order in both states.
     /// The button remains freely sortable among visible members.
     func nativeOrder(available: Set<String>) -> [String] {

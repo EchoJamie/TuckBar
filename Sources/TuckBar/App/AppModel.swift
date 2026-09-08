@@ -58,7 +58,6 @@ final class AppModel: ObservableObject {
     private var toggleTarget: Bool?
     private var collapseCompletion: (() -> Void)?
     private var editorToggle: MenuItem?
-    private var verifiedCollectionLayout: [MenuItem]?
     private let spacingLayoutKey = "spacing.collectionNeedsReconcile.v1"
     private var spacingLayoutAttempted = false
     private var iconCache: [String: (windowID: CGWindowID?, image: NSImage)] = [:]
@@ -100,7 +99,10 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.updateEnvironment()
                 if self.enabled && self.groups == nil && !self.isMoving { await self.initializeCollection() }
-                if self.editing && self.enabled && !self.isMoving && !self.bar.isMenuOpen { await self.refresh() }
+                if self.enabled && !self.isMoving && !self.bar.isMenuOpen {
+                    if self.editing && NSApp.isActive && self.settingsPage.needsPreview && !self.collapsed { await self.refresh() }
+                    else { await self.refreshNativeCollection() }
+                }
                 if self.autoHide && !self.bar.isMenuOpen && !self.editing && !self.collapsed && self.enabled && !self.isMoving && !self.layoutPending &&
                     Date().timeIntervalSince(self.lastExpanded) >= 10 && NSEvent.pressedMouseButtons == 0 {
                     let mouse = NSEvent.mouseLocation
@@ -158,7 +160,6 @@ final class AppModel: ObservableObject {
         collapseCompletion = nil
         bar.disable()
         editorToggle = nil
-        verifiedCollectionLayout = nil
         enabled = false
         collapsed = false
         alwaysCollapsed = false
@@ -224,11 +225,12 @@ final class AppModel: ObservableObject {
         guard enabled else { return }
         if toggleTarget != nil { toggleTarget = value; return }
         guard !isMoving else { return }
-        // Refresh the active host before choosing a display or reusing a layout.
+        // Refresh the active host before choosing a display.
         // A scroll on another screen must not require a preceding click to do so.
         let currentControls = bar.controls(in: ItemWindow.readMenuBar())
         let hideAlways = !editing || value
-        if value == collapsed && hideAlways == alwaysCollapsed {
+        if value == collapsed && hideAlways == alwaysCollapsed &&
+            groups?.visibleArrivals(in: items + currentControls).isEmpty != false {
             let completion = collapseCompletion; collapseCompletion = nil; completion?()
             return
         }
@@ -251,18 +253,19 @@ final class AppModel: ObservableObject {
             do {
                 while let target = toggleTarget {
                     let hideAlways = !editing || target
-                    if target == collapsed && hideAlways == alwaysCollapsed { break }
                     let displayID = bar.displayID
-                    var actual: [MenuItem]
-                    if !target, collapsed, let verifiedCollectionLayout,
-                       CollectionSnapshot.canReuse(verifiedCollectionLayout, controls: currentControls) { actual = verifiedCollectionLayout }
-                    else { actual = try await readCollectionArrangement(version: version) }
+                    var actual = try await readCollectionArrangement(version: version)
                     guard bar.displayID == displayID, let groups,
                           let divider = actual.first(where: { $0.id == MenuGroups.dividerID }),
                           let toggle = actual.first(where: { $0.id == MenuGroups.toggleID }) else { throw ArrangementFailure.changed }
                     let liveGroups = groups.includingNewItems(actual, divider: divider, toggle: toggle,
                         saved: UserDefaults.standard.dictionary(forKey: "menuGroups") as? [String: [String]] ?? [:])
-                    self.groups = liveGroups
+                    actual = try await ArrangementTransaction.showVisibleArrivals(groups: liveGroups, actual: actual,
+                        read: { try await self.readCollectionArrangement(version: version) },
+                        move: { source, target, placement in
+                            try await self.moveAndAcknowledge(source: source, target: target, placement: placement, version: version)
+                        })
+                    self.groups = liveGroups.followingNativeOrder(actual)
                     saveGroups(items: actual)
                     // Ordinary clicks change only the regular boundary. The
                     // second boundary changes on editor entry/exit or manual tuck.
@@ -279,8 +282,8 @@ final class AppModel: ObservableObject {
                     }
                     try Task.checkCancellation()
                     guard version == generation, enabled else { throw ArrangementFailure.changed }
-                    verifiedCollectionLayout = actual
                     layoutPending = false
+                    if toggleTarget == target { break }
                 }
                 report(collapsed ? "收纳组已收起。" : "收纳组已在顶部菜单栏展开。")
                 let completion = collapseCompletion; collapseCompletion = nil; completion?()
@@ -288,9 +291,7 @@ final class AppModel: ObservableObject {
                 toggleLog.notice("toggle failed: \(error.localizedDescription, privacy: .public)")
                 collapseCompletion = nil
                 guard version == generation, enabled else { return }
-                layoutPending = true
                 bar.revealAll(); collapsed = false; alwaysCollapsed = false
-                verifiedCollectionLayout = nil
                 report(Task.isCancelled ? "切换已取消，菜单栏保持展开。" : "\(error.localizedDescription) 菜单栏保持展开，可在整理窗口恢复收纳区域。", error: true)
             }
         }
@@ -318,7 +319,6 @@ final class AppModel: ObservableObject {
     private func repairArrangement(afterSpacing: Bool = false) {
         guard enabled, !isMoving, let groups else { return }
         bar.revealAll(); collapsed = false; alwaysCollapsed = false
-        verifiedCollectionLayout = nil
         generation += 1
         let version = generation
         isMoving = true
@@ -557,6 +557,20 @@ final class AppModel: ObservableObject {
         if !editing { setCollapsed(true) }
     }
 
+    // Background discovery needs current identities and coordinates, never images.
+    private func refreshNativeCollection() async {
+        guard enabled, groups != nil, !isRefreshing, !isMoving else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        let version = generation
+        guard let actual = try? await readCollectionArrangement(version: version),
+              generation == version, !isMoving,
+              let divider = actual.first(where: { $0.id == MenuGroups.dividerID }),
+              let toggle = actual.first(where: { $0.id == MenuGroups.toggleID }) else { return }
+        adoptCollection(actual.filter { !MenuGroups.controlIDs.contains($0.id) }, divider: divider, toggle: toggle,
+                        controls: actual.filter { MenuGroups.controlIDs.contains($0.id) })
+    }
+
     private func adoptCollection(_ current: [MenuItem], divider: MenuItem, toggle: MenuItem, controls: [MenuItem]) {
         let initializing = groups == nil
         if let groups {
@@ -573,12 +587,9 @@ final class AppModel: ObservableObject {
             saveGroups(items: all)
             do {
                 try CollectionTransition.validateNative(groups: groups, actual: all)
-                // A valid partition does not prove that a failed drop reached
-                // its requested neighbour. Only an explicit operation may clear
-                // its failure after validating that operation's result.
-                if initializing && !layoutPending {
-                    report("已读取图标分组与原生顺序。")
-                }
+                let recovered = layoutPending
+                layoutPending = false
+                if initializing || recovered { report("已核对图标分组与原生位置。") }
             } catch ArrangementFailure.layout {
                 // Surface a recovery action for a relaunch-displaced partition
                 // without starting an ordinary startup/refresh move loop.
@@ -590,6 +601,10 @@ final class AppModel: ObservableObject {
                 // Passive reads do not create a repair job for a new item or
                 // replay saved ordering. Only actual failed edits need recovery.
                 if initializing { report("已读取图标，切换时将核对收纳区域。") }
+            }
+            if !groups.visibleArrivals(in: all).isEmpty, !isMoving, draggedID == nil,
+               !bar.isMenuOpen, NSEvent.pressedMouseButtons == 0 {
+                setCollapsed(collapsed)
             }
             // This continues the user's spacing operation, including a cancelled
             // reload or a self relaunch. It is not ordinary startup order replay.
@@ -774,7 +789,6 @@ final class AppModel: ObservableObject {
         generation += 1
         let version = generation
         saveGroups(items: editorItems)
-        verifiedCollectionLayout = nil
         moveTask = Task {
             defer {
                 if !restartingSelf {

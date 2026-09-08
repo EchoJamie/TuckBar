@@ -18,6 +18,20 @@ enum ArrangementFailure: LocalizedError {
 }
 
 enum ArrangementTransaction {
+    /// Only place visible arrivals; retain every other item's native order.
+    @MainActor
+    static func showVisibleArrivals(groups: MenuGroups, actual: [MenuItem],
+                                   read: () async throws -> [MenuItem],
+                                   move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
+        var current = actual
+        for step in groups.visibleArrivals(in: actual) {
+            let ids = LayoutRules.ordered(current).map(\.id)
+            guard let expected = inserting(step.sourceID, at: step.placement, into: ids) else { throw ArrangementFailure.changed }
+            current = try await applySingle(expected: expected, first: step, actual: current, read: read, move: move)
+        }
+        return current
+    }
+
     /// An editor drop owns one source. If the rest of the layout needs repair,
     /// leave that to the explicit recovery action instead of moving neighbours.
     @MainActor

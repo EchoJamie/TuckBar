@@ -140,23 +140,6 @@ enum DiscoverySelfCheck {
             check(mirrored[MenuGroups.toggleID]?.id == 905 && mirrored[MenuGroups.dividerID]?.id == 906,
                   "两屏都显示菜单栏时优先有明确 autosave 名称的原生控件，与 AX 图标所在栏一致")
         }
-        do {
-            let controls = [MenuGroups.alwaysDividerID, MenuGroups.dividerID, MenuGroups.toggleID].enumerated().map { index, id in
-                let window = ItemWindow(id: CGWindowID(950 + index), ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: id,
-                                        frame: CGRect(x: 200 + index * 100, y: 0, width: 30, height: 30), layer: 25)
-                return MenuItem(id: id, pid: 1, bundleID: "local.tuckbar.preview", appName: "TuckBar", title: id, frame: window.frame, window: window)
-            }
-            check(CollectionSnapshot.canReuse(controls, controls: controls), "同屏同宿主保持展开快照快速路径")
-            let shifted = controls.map { old in
-                var current = old; current.frame = old.frame.offsetBy(dx: -1800, dy: -1200); return current
-            }
-            check(!CollectionSnapshot.canReuse(controls, controls: shifted), "跨屏即使窗口编号相同也不得使用旧坐标展开")
-            var replacement = controls
-            let old = controls[2].window!
-            replacement[2].window = ItemWindow(id: 999, ownerPID: old.ownerPID, ownerBundleID: old.ownerBundleID, title: old.title, frame: old.frame, layer: old.layer)
-            check(!CollectionSnapshot.canReuse(controls, controls: replacement), "同坐标宿主替换也重新读取展开布局")
-            check(!CollectionSnapshot.canReuse(controls, controls: Array(controls.dropFirst())), "完全隐藏边界未就绪时不复用旧快照")
-        }
         return passed
     }
 }

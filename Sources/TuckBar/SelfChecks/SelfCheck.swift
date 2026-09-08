@@ -93,6 +93,7 @@ enum SelfCheck {
         passed += await CollectionTimingSelfCheck.run()
         passed += await AlwaysHiddenSelfCheck.run()
         passed += await BoundaryRepairSelfCheck.run()
+        passed += await VisibleArrivalSelfCheck.run()
         print("\(passed) checks passed. These checks do not post events or change the menu bar.")
     }
 }

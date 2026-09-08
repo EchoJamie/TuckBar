@@ -115,7 +115,7 @@ enum SpacingReloader {
         configuration.activates = false
         configuration.addsToRecentItems = false
         configuration.createsNewApplicationInstance = false
-        final class LaunchResult { var error: Error? }
+        @MainActor final class LaunchResult { var error: Error? }
         let result = LaunchResult()
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: target.path), configuration: configuration) { _, error in
             Task { @MainActor in result.error = error }
