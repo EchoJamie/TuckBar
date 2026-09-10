@@ -60,6 +60,7 @@ final class AppModel: ObservableObject {
     private var editorToggle: MenuItem?
     private let spacingLayoutKey = "spacing.collectionNeedsReconcile.v1"
     private var spacingLayoutAttempted = false
+    private var collectionRecovery = CollectionRecovery()
     private var iconCache: [String: (windowID: CGWindowID?, image: NSImage)] = [:]
     private let toggleLog = Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle")
     private var wantsManagement = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
@@ -170,6 +171,7 @@ final class AppModel: ObservableObject {
         dividerX = nil
         groups = nil
         layoutPending = false
+        collectionRecovery = CollectionRecovery()
         draggedID = nil
         editorDrag = nil
         message = nil
@@ -219,7 +221,10 @@ final class AppModel: ObservableObject {
     }
 
     func retryArrangement() { repairArrangement() }
-    func cancelArrangement() { moveTask?.cancel() }
+    func cancelArrangement() {
+        collectionRecovery.markAttempted()
+        moveTask?.cancel()
+    }
 
     private func setCollapsed(_ value: Bool) {
         guard enabled else { return }
@@ -292,7 +297,8 @@ final class AppModel: ObservableObject {
                 collapseCompletion = nil
                 guard version == generation, enabled else { return }
                 bar.revealAll(); collapsed = false; alwaysCollapsed = false
-                report(Task.isCancelled ? "切换已取消，菜单栏保持展开。" : "\(error.localizedDescription) 菜单栏保持展开，可在整理窗口恢复收纳区域。", error: true)
+                if Task.isCancelled { collectionRecovery.markAttempted() }
+                report(Task.isCancelled ? "切换已取消，菜单栏保持展开。" : "\(error.localizedDescription) 菜单栏保持展开，将继续核对收纳区域。", error: true)
             }
         }
     }
@@ -315,9 +321,12 @@ final class AppModel: ObservableObject {
             })
     }
 
-    /// Explicit recovery repairs only the collection region, never the unrelated right side.
-    private func repairArrangement(afterSpacing: Bool = false) {
+    /// Automatic and manual recovery share the same bounded, verified transaction.
+    private func repairArrangement(afterSpacing: Bool = false, automatically: Bool = false) {
         guard enabled, !isMoving, let groups else { return }
+        let returnCollapsed = collapsed || (afterSpacing && !editing)
+        let wasEditing = editing
+        collectionRecovery.markAttempted()
         bar.revealAll(); collapsed = false; alwaysCollapsed = false
         generation += 1
         let version = generation
@@ -327,8 +336,11 @@ final class AppModel: ObservableObject {
             defer {
                 isMoving = false; moveTask = nil; lastExpanded = Date()
                 Task {
+                    guard self.generation == version else { return }
                     await self.refresh()
-                    if afterSpacing && !self.editing && !self.layoutPending { self.setCollapsed(true) }
+                    if self.generation == version && (afterSpacing || automatically) && !self.layoutPending {
+                        self.setCollapsed(returnCollapsed && (wasEditing || !self.editing))
+                    }
                 }
             }
             do {
@@ -336,7 +348,7 @@ final class AppModel: ObservableObject {
                 guard let divider = actual.first(where: { $0.id == MenuGroups.dividerID }),
                       let toggle = actual.first(where: { $0.id == MenuGroups.toggleID }) else { throw ArrangementFailure.changed }
                 let native = groups.includingNewItems(actual, divider: divider, toggle: toggle,
-                    saved: UserDefaults.standard.dictionary(forKey: "menuGroups") as? [String: [String]] ?? [:])
+                    saved: UserDefaults.standard.dictionary(forKey: "menuGroups") as? [String: [String]] ?? [:]).followingNativeOrder(actual)
                 let repaired: [MenuItem]
                 if let boundaries = try await repairBoundaries(groups: native, actual: actual, version: version) {
                     repaired = boundaries
@@ -351,11 +363,11 @@ final class AppModel: ObservableObject {
                 saveGroups(items: repaired)
                 layoutPending = false
                 UserDefaults.standard.removeObject(forKey: spacingLayoutKey)
-                report(afterSpacing ? "间距刷新后的图标分组已核对并恢复。" : "分组排列已就绪。")
+                report(afterSpacing ? "间距刷新后的图标分组已核对并恢复。" : automatically ? "收纳区域已自动恢复。" : "分组排列已就绪。")
             } catch {
                 guard version == generation, enabled else { return }
                 layoutPending = true
-                report("\(error.localizedDescription) 菜单栏保持展开。", error: true)
+                report(Task.isCancelled ? "恢复已取消，菜单栏保持展开，可手动重试。" : "\(error.localizedDescription) 菜单栏保持展开，请手动重试恢复。", error: true)
             }
         }
     }
@@ -585,21 +597,20 @@ final class AppModel: ObservableObject {
             let all = current + controls
             self.groups = groups.followingNativeOrder(all)
             saveGroups(items: all)
+            var needsRepair = false
             do {
                 try CollectionTransition.validateNative(groups: groups, actual: all)
                 let recovered = layoutPending
                 layoutPending = false
                 if initializing || recovered { report("已核对图标分组与原生位置。") }
             } catch ArrangementFailure.layout {
-                // Surface a recovery action for a relaunch-displaced partition
-                // without starting an ordinary startup/refresh move loop.
+                needsRepair = true
                 if !layoutPending {
                     layoutPending = true
-                    report(ArrangementFailure.layout.localizedDescription, error: true)
+                    report("图标分组与实际位置不一致，布局稳定后将自动恢复。")
                 }
             } catch {
-                // Passive reads do not create a repair job for a new item or
-                // replay saved ordering. Only actual failed edits need recovery.
+                // Incomplete identities are not evidence of a misplaced partition.
                 if initializing { report("已读取图标，切换时将核对收纳区域。") }
             }
             if !groups.visibleArrivals(in: all).isEmpty, !isMoving, draggedID == nil,
@@ -611,6 +622,11 @@ final class AppModel: ObservableObject {
             if UserDefaults.standard.bool(forKey: spacingLayoutKey), !spacingLayoutAttempted, !isMoving {
                 spacingLayoutAttempted = true
                 repairArrangement(afterSpacing: true)
+            }
+            if collectionRecovery.observe(needsRepair: needsRepair || layoutPending, actual: all,
+                canStart: needsRepair && !isMoving && draggedID == nil && editorDrag == nil &&
+                    !bar.isMenuOpen && NSEvent.pressedMouseButtons == 0) {
+                repairArrangement(automatically: true)
             }
         }
     }
@@ -683,6 +699,7 @@ final class AppModel: ObservableObject {
                 guard version == generation, enabled else { return }
                 // Do not infer new membership from a partially completed native drag.
                 layoutPending = true
+                collectionRecovery.markAttempted()
                 report(Task.isCancelled ? "调整已取消，分组归属未改变。" : "\(error.localizedDescription) 分组归属未改变；请重试整理。", error: true)
             }
         }

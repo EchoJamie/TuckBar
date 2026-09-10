@@ -19,6 +19,22 @@ enum BoundaryRepairSelfCheck {
         let groups = MenuGroups(visible: ["v", t, "r"], hidden: ["h1", "h2", "h3"])
         var order = ["h1", "h2", a, "h3", d, "v", t, "r"]
         let before = snapshot(order)
+        var recovery = CollectionRecovery()
+        check(!recovery.observe(needsRepair: true, actual: before, canStart: true), "首次错位读数不直接触发自动拖动")
+        let changing = snapshot(["h1", a, "h2", "h3", d, "v", t, "r"])
+        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true), "布局仍在变化时等待稳定")
+        check(!recovery.observe(needsRepair: true, actual: changing, canStart: false), "用户拖动或菜单打开时不自动恢复")
+        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true), "用户操作结束后重新核对稳定性")
+        check(recovery.observe(needsRepair: true, actual: changing, canStart: true), "稳定错位自动进入已有恢复事务")
+        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true), "恢复失败后轮询不重复自动拖动")
+        check(!recovery.observe(needsRepair: true, actual: before, canStart: true), "失败后的部分移动不重新开启自动恢复")
+        check(!recovery.observe(needsRepair: false, actual: before, canStart: true), "有效分区只同步并解除本轮失败状态")
+        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true) &&
+              recovery.observe(needsRepair: true, actual: changing, canStart: true), "恢复有效后发生的新错位可再次自动处理")
+        recovery = CollectionRecovery()
+        recovery.markAttempted()
+        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true) &&
+              !recovery.observe(needsRepair: true, actual: changing, canStart: true), "用户取消或手动整理失败后保留手动重试")
         do {
             try CollectionTransition.validateNative(groups: groups, actual: before)
             // The old assertion mistook an inert empty boundary for a product
@@ -73,6 +89,13 @@ enum BoundaryRepairSelfCheck {
             check(cases == 42, "42 种边界插入位置均只修复自身边界，保护三区归属")
             let mixed = try CollectionBoundaryRepair.plan(groups: groups, actual: snapshot(["h", a, "p", d, "v", t, "r"]))
             check(mixed == nil, "应用跨组交错时不能冒充只修边界即可恢复")
+            var interleaved = ["h", a, "p", d, "v", t, "r"]
+            let restored = try await ArrangementTransaction.applyLocal(expected: groups.nativeOrder(available: Set(interleaved)),
+                read: { snapshot(interleaved) }, move: { source, _, placement in
+                    interleaved = ArrangementTransaction.inserting(source.id, at: placement, into: interleaved)!
+                })
+            try CollectionTransition.validateNative(groups: groups, actual: restored)
+            check(interleaved == ["p", a, "h", d, "v", t, "r"], "自动恢复复用现有事务处理成员交错，保留显示区顺序")
             let allVisible = MenuGroups(visible: ["v", t, "r"], hidden: [])
             var physical = ["v", d, t, a, "r"]
             let result = try await CollectionBoundaryRepair.perform(groups: allVisible, actual: snapshot(physical),

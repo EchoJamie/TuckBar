@@ -24,7 +24,7 @@ struct LiveMenuBarView: View {
                 .font(.caption).foregroundStyle(.secondary)
             if model.layoutPending {
                 HStack {
-                    Text("分组已保留，收纳项与边界尚未就绪；菜单栏保持展开。")
+                    Text(model.isMoving ? "正在调整收纳区域，分组归属已保留。" : "分组归属已保留；自动恢复未完成时可手动重试。")
                         .font(.caption).foregroundStyle(.orange)
                     Spacer()
                     Button("恢复收纳区域") { model.retryArrangement() }.disabled(model.isMoving)

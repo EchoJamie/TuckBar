@@ -10,7 +10,7 @@ enum ArrangementFailure: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .changed: return "整理期间图标已变化，本次调整已停止，请刷新后重试。"
-        case .layout: return "图标分组与菜单栏实际位置不一致，请恢复收纳区域。"
+        case .layout: return "图标分组与菜单栏实际位置不一致。"
         case .fixed: return "目标排列需要移动 macOS 固定组件，本次调整已停止。"
         case .incomplete: return "系统未完成收纳区域调整，已停止并保留实际位置。"
         }

@@ -101,7 +101,7 @@ enum CollectionTransition {
     }
 
     /// Width-only switching must never conceal a visible or unclassified item.
-    /// Invalid old layouts require an explicit edit/recovery, not a move loop on click.
+    /// Invalid layouts use the shared recovery transaction, not a move loop on click.
     static func validateNative(groups: MenuGroups, actual: [MenuItem]) throws {
         let ids = LayoutRules.ordered(actual).map(\.id)
         guard Set(ids).count == ids.count,

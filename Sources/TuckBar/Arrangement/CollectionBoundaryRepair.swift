@@ -1,7 +1,7 @@
 import Foundation
 
 /// Repair our separators without moving application icons. A nil plan means
-/// membership itself is interleaved and needs an explicit group recovery.
+/// membership itself is interleaved and needs the shared group recovery.
 enum CollectionBoundaryRepair {
     static let boundaryIDs: Set<String> = [MenuGroups.alwaysDividerID, MenuGroups.dividerID]
 
