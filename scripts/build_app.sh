@@ -6,7 +6,7 @@ APP_NAME='TuckBar Preview'
 BUILD_NUMBER=1
 if [[ "$#" -eq 1 && "$1" == '--release' ]]; then
     APP_NAME='TuckBar'
-    BUILD_NUMBER=14
+    BUILD_NUMBER=19
 elif [[ "$#" -ne 0 ]]; then
     printf '用法：%s [--release]\n' "$0" >&2
     exit 2

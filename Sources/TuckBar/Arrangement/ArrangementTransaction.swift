@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct ArrangementStep {
     let sourceID: String
@@ -19,32 +20,29 @@ enum ArrangementFailure: LocalizedError {
 }
 
 enum ArrangementTransaction {
-    /// Only place visible arrivals; retain every other item's native order.
-    @MainActor
-    static func showVisibleArrivals(groups: MenuGroups, actual: [MenuItem],
-                                   read: () async throws -> [MenuItem],
-                                   move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
-        var current = actual
-        for step in groups.visibleArrivals(in: actual) {
-            try Task.checkCancellation()
-            current = try await read()
-            // An arrival which disappears before pickup needs no placement.
-            guard groups.visibleArrivals(in: current).contains(where: { $0.sourceID == step.sourceID }) else { continue }
-            guard let source = current.first(where: { $0.id == step.sourceID }), source.canMove,
-                  let target = current.first(where: { $0.id == step.placement.targetID }) else { throw ArrangementFailure.changed }
-            let before = current
-            try await move(source, target, step.placement)
-            try Task.checkCancellation()
-            current = try await read()
-            guard current.contains(where: { $0.id == source.id }), current.contains(where: { $0.id == target.id }) else {
-                throw ArrangementFailure.changed
-            }
-            guard LayoutRules.verified(sourceID: source.id, placement: step.placement, items: current),
-                  preservesSurvivingOrder(before: before, after: current, excluding: [source.id]) else {
-                throw ArrangementFailure.incomplete
-            }
-        }
-        return current
+    /// Pure preparation shared by the editor and its offline drag regressions.
+    static func singleEdit(groups: MenuGroups, actual: [MenuItem], sourceID: String, placement: Placement) throws
+        -> (expected: [String], ignored: Set<String>, first: ArrangementStep) {
+        // Only system indicators physically inside an active collection are
+        // exempt from its order. Visible indicators remain real neighbours.
+        // An unused divider cannot define this region: it may sit among visible items.
+        let ids = LayoutRules.ordered(actual).map(\.id)
+        let boundary = !groups.hidden.isEmpty ? MenuGroups.dividerID :
+            (!groups.alwaysHidden.isEmpty ? MenuGroups.alwaysDividerID : nil)
+        let concealedSide: Set<String>
+        if let boundary {
+            guard let index = ids.firstIndex(of: boundary) else { throw ArrangementFailure.changed }
+            concealedSide = Set(ids[..<index])
+        } else { concealedSide = [] }
+        let ignored = CollectionTransition.systemExemptions(actual).intersection(concealedSide).union(groups.unusedBoundaryIDs)
+            .subtracting([sourceID, placement.targetID])
+        let expected = groups.nativeOrder(available: Set(actual.map(\.id))).filter { !ignored.contains($0) }
+        guard let index = expected.firstIndex(of: sourceID) else { throw ArrangementFailure.changed }
+        let first: ArrangementStep
+        if index + 1 < expected.count { first = ArrangementStep(sourceID: sourceID, placement: .before(expected[index + 1])) }
+        else if index > 0 { first = ArrangementStep(sourceID: sourceID, placement: .after(expected[index - 1])) }
+        else { throw ArrangementFailure.changed }
+        return (expected, ignored, first)
     }
 
     /// Appearance/disappearance does not reorder surviving neighbours.
@@ -65,15 +63,20 @@ enum ArrangementTransaction {
         let scope = try localScope(expected: expected, actual: actual, first: first)
         let desired = expected.filter { scope.contains($0) }
         let before = LayoutRules.ordered(actual).map(\.id).filter { scope.contains($0) }
+        Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle").notice(
+            "single decision source=\(first.sourceID, privacy: .public) move=\(before != desired, privacy: .public) before=\(before.joined(separator: ","), privacy: .public) desired=\(desired.joined(separator: ","), privacy: .public)")
         guard before.filter({ $0 != first.sourceID }) == desired.filter({ $0 != first.sourceID }) else {
             throw ArrangementFailure.layout
         }
-        guard before != desired else { return actual }
-        guard let source = actual.first(where: { $0.id == first.sourceID }), source.canMove,
-              let target = actual.first(where: { $0.id == first.placement.targetID }),
-              inserting(source.id, at: first.placement, into: before) == desired else { throw ArrangementFailure.changed }
-        try await move(source, target, first.placement)
+        if before != desired {
+            guard let source = actual.first(where: { $0.id == first.sourceID }), source.canMove,
+                  let target = actual.first(where: { $0.id == first.placement.targetID }),
+                  inserting(source.id, at: first.placement, into: before) == desired else { throw ArrangementFailure.changed }
+            try await move(source, target, first.placement)
+        }
         try Task.checkCancellation()
+        // Return a complete fresh snapshot even for a no-op. The caller may
+        // have excluded an unused separator or fixed indicator from the scope.
         let after = try await read()
         let ids = LayoutRules.ordered(after).map(\.id)
         guard Set(ids).count == ids.count, scope.isSubset(of: Set(ids)),
@@ -81,15 +84,21 @@ enum ArrangementTransaction {
         return after
     }
 
-    /// Editing owns the old/new collection region plus the explicitly dragged
-    /// source and destination. All other right-hand items remain outside the transaction.
+    /// Editing owns the old/new collection region and every neighbour crossed
+    /// by the source. Unrelated right-hand items stay outside the transaction.
     static func localScope(expected: [String], actual: [MenuItem], first: ArrangementStep?) throws -> Set<String> {
         let ids = LayoutRules.ordered(actual).map(\.id)
         guard Set(ids).count == ids.count, Set(expected).count == expected.count,
               let oldAnchor = ids.firstIndex(of: MenuGroups.toggleID),
               let newAnchor = expected.firstIndex(of: MenuGroups.toggleID) else { throw ArrangementFailure.changed }
         var scope = Set(ids[...oldAnchor]).union(expected[...newAnchor])
-        if let first { scope.insert(first.sourceID); scope.insert(first.placement.targetID) }
+        if let first {
+            for order in [ids, expected] {
+                guard let source = order.firstIndex(of: first.sourceID),
+                      let target = order.firstIndex(of: first.placement.targetID) else { throw ArrangementFailure.changed }
+                scope.formUnion(order[min(source, target)...max(source, target)])
+            }
+        }
         guard scope.isSubset(of: Set(expected)), scope.isSubset(of: Set(ids)) else { throw ArrangementFailure.changed }
         return scope
     }

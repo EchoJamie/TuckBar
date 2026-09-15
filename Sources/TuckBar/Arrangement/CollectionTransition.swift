@@ -107,8 +107,8 @@ enum CollectionTransition {
     }
 
     /// Width-only switching must never conceal a visible or unclassified item.
-    /// Invalid layouts use the shared recovery transaction, not a move loop on click.
-    static func validateNative(groups: MenuGroups, actual: [MenuItem]) throws {
+    /// Invalid layouts retain their records for explicit user arrangement.
+    static func validateNative(groups: MenuGroups, actual: [MenuItem], boundaryID: String? = nil) throws {
         let ids = LayoutRules.ordered(actual).map(\.id)
         guard Set(ids).count == ids.count,
               ids.contains(MenuGroups.dividerID),
@@ -121,7 +121,7 @@ enum CollectionTransition {
         for (boundary, members, concealed) in [
             (MenuGroups.alwaysDividerID, always, always),
             (MenuGroups.dividerID, hidden, always.union(hidden))
-        ] where !members.isEmpty {
+        ] where !members.isEmpty && (boundaryID == nil || boundaryID == boundary) {
             guard let index = ids.firstIndex(of: boundary) else { throw ArrangementFailure.changed }
             guard index < toggle,
                   Set(ids[..<index]).subtracting(ignored) == concealed,
@@ -142,7 +142,7 @@ enum CollectionTransition {
         let shouldHide = collapsed && !hidden.isEmpty
         // Revealing (including an empty boundary) cannot conceal another group
         // and must remain available after a failed or interrupted edit.
-        if shouldHide { try validateNative(groups: groups, actual: actual) }
+        if shouldHide { try validateNative(groups: groups, actual: actual, boundaryID: boundaryID) }
         let width = try resizeBoundary(shouldHide, actual)
         guard width.isFinite, width > 0 else { throw ArrangementFailure.changed }
         let beforeIDs = LayoutRules.ordered(actual).map(\.id)
@@ -163,7 +163,7 @@ enum CollectionTransition {
                 guard let boundary = ids.firstIndex(of: boundaryID), Set(ids[..<boundary]).isSubset(of: known) else {
                     throw ArrangementFailure.observation
                 }
-                try validateNative(groups: groups, actual: current)
+                try validateNative(groups: groups, actual: current, boundaryID: boundaryID)
             }
             let retained = Set(beforeIDs).intersection(present).subtracting(exempt)
             let sameOrder = ids.filter { retained.contains($0) } == beforeIDs.filter { retained.contains($0) }

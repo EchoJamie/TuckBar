@@ -9,45 +9,58 @@ struct MenuGroups: Equatable {
     var visible: [String]
     var hidden: [String]
     var alwaysHidden: [String]
-    // Membership alone cannot distinguish a new arrival from a shifted boundary.
-    var pendingVisible: Set<String>
 
-    init(visible: [String], hidden: [String], alwaysHidden: [String] = [], pendingVisible: Set<String> = []) {
+    /// Empty separators have no placement constraint until their group gains a member.
+    var unusedBoundaryIDs: Set<String> {
+        Set([(hidden.isEmpty ? Self.dividerID : nil), (alwaysHidden.isEmpty ? Self.alwaysDividerID : nil)].compactMap { $0 })
+    }
+
+    init(visible: [String], hidden: [String], alwaysHidden: [String] = []) {
         var seen = Set<String>()
         self.alwaysHidden = alwaysHidden.filter { !Self.controlIDs.contains($0) && seen.insert($0).inserted }
         self.hidden = hidden.filter { !Self.controlIDs.contains($0) && seen.insert($0).inserted }
         self.visible = visible.filter { ($0 == Self.toggleID || !Self.controlIDs.contains($0)) && seen.insert($0).inserted }
-        self.pendingVisible = pendingVisible.intersection(self.visible).subtracting(Self.controlIDs)
     }
 
     static func initial(items: [MenuItem], divider: MenuItem, toggle: MenuItem,
                         saved: [String: [String]] = [:]) -> MenuGroups {
         let all = LayoutRules.ordered(items.filter { !controlIDs.contains($0.id) } + [toggle])
-        let keys = uniqueKeys(all)
-        let byKey = Dictionary(uniqueKeysWithValues: keys.map { ($0.value, $0.key) })
-        var result = MenuGroups(visible: (saved["visible"] ?? []).compactMap { byKey[$0] },
-                                hidden: (saved["hidden"] ?? []).compactMap { byKey[$0] },
-                                alwaysHidden: (saved["alwaysHidden"] ?? []).compactMap { byKey[$0] })
-        result.hidden.removeAll { id in id == toggleID || all.first(where: { $0.id == id })?.canHide == false }
-        result.alwaysHidden.removeAll { id in all.first(where: { $0.id == id })?.canHide == false }
-        let hidden = Set(result.hidden), always = Set(result.alwaysHidden)
-        let recorded = Set((saved["visible"] ?? []) + (saved["hidden"] ?? []) + (saved["alwaysHidden"] ?? []))
-        let pending = Set(saved["pendingVisible"] ?? [])
-        let arrivals = all.filter { item in
-            guard !controlIDs.contains(item.id), item.canHide, item.frame.midX < divider.frame.midX else { return false }
-            guard let key = keys[item.id] else { return true }
-            return !recorded.contains(key) || pending.contains(key)
-        }.map(\.id)
-        // Persist membership, not an instruction to replay yesterday's ordering.
-        // Unmanaged items retain their native default position and start visible.
-        return MenuGroups(visible: all.map(\.id).filter { !hidden.contains($0) && !always.contains($0) },
-                          hidden: all.map(\.id).filter { hidden.contains($0) },
-                          alwaysHidden: all.map(\.id).filter { always.contains($0) }, pendingVisible: Set(arrivals))
+        let keys = restorationKeys(all, saved: saved)
+        let always = items.first { $0.id == alwaysDividerID }
+        let legacyArrivals = Set(saved["pendingVisible"] ?? [])
+        let recorded = keys.compactMapValues { aliases in
+            aliases.lazy.compactMap { key -> String? in
+                guard !legacyArrivals.contains(key) else { return nil }
+                return ["alwaysHidden", "hidden", "visible"].first { saved[$0, default: []].contains(key) }
+            }.first
+        }
+        let alwaysActive = all.contains { $0.canHide && recorded[$0.id] == "alwaysHidden" }
+        let hiddenActive = all.contains { $0.canHide && recorded[$0.id] == "hidden" }
+        // Empty boundaries may sit among another group's members. An arrival
+        // must not activate an empty region which would conceal those members.
+        let canStartHidden = !all.contains { $0.canHide && recorded[$0.id] == "visible" && $0.frame.midX < divider.frame.midX }
+        var result = MenuGroups(visible: [], hidden: [])
+        for item in all {
+            let section: String
+            if !item.canHide { section = "visible" }
+            else if let known = recorded[item.id] { section = known }
+            else if alwaysActive, let always, item.frame.midX < always.frame.midX { section = "alwaysHidden" }
+            else { section = (hiddenActive || canStartHidden) && item.frame.midX < divider.frame.midX ? "hidden" : "visible" }
+            switch section {
+            case "alwaysHidden": result.alwaysHidden.append(item.id)
+            case "hidden": result.hidden.append(item.id)
+            default: result.visible.append(item.id)
+            }
+        }
+        return MenuGroups(visible: result.visible, hidden: result.hidden, alwaysHidden: result.alwaysHidden)
     }
 
     func includingNewItems(_ items: [MenuItem], divider: MenuItem, toggle: MenuItem,
                            saved: [String: [String]] = [:]) -> MenuGroups {
-        var result = self
+        let present = Set(items.map(\.id) + [toggle.id])
+        // Offline ownership lives in persisted component keys, not stale PIDs.
+        var result = MenuGroups(visible: visible.filter { present.contains($0) }, hidden: hidden.filter { present.contains($0) },
+                                alwaysHidden: alwaysHidden.filter { present.contains($0) })
         var known = Set(result.visible + result.hidden + result.alwaysHidden)
         let restored = Self.initial(items: items, divider: divider, toggle: toggle, saved: saved)
         for item in LayoutRules.ordered(items.filter { !Self.controlIDs.contains($0.id) } + [toggle]) where known.insert(item.id).inserted {
@@ -58,7 +71,6 @@ struct MenuGroups: Equatable {
                 if let next, let index = result.hidden.firstIndex(of: next) { result.hidden.insert(item.id, at: index) }
                 else { result.hidden.append(item.id) }
             } else {
-                if restored.pendingVisible.contains(item.id) { result.pendingVisible.insert(item.id) }
                 // New system components retain their native side of the TuckBar anchor.
                 let next = restored.visible.drop(while: { $0 != item.id }).dropFirst().first { result.visible.contains($0) }
                 if let next, let index = result.visible.firstIndex(of: next) { result.visible.insert(item.id, at: index) }
@@ -73,7 +85,6 @@ struct MenuGroups: Equatable {
               source == Self.toggleID || !Self.controlIDs.contains(source),
               (visible + hidden + alwaysHidden).contains(source), source != placement.targetID else { return nil }
         var result = self
-        result.pendingVisible.remove(source)
         result.visible.removeAll { $0 == source }; result.hidden.removeAll { $0 == source }; result.alwaysHidden.removeAll { $0 == source }
         var destination = section == .disabled ? result.alwaysHidden : section == .hidden ? result.hidden : result.visible
         if placement.targetID == Self.dividerID || placement.targetID == Self.alwaysDividerID {
@@ -87,16 +98,6 @@ struct MenuGroups: Equatable {
         if section == .disabled { result.alwaysHidden = destination }
         else if section == .hidden { result.hidden = destination } else { result.visible = destination }
         return result
-    }
-
-    /// New icons start visible even if macOS inserts them into a hidden region.
-    /// A known visible member across the boundary needs partition repair instead.
-    func visibleArrivals(in items: [MenuItem]) -> [ArrangementStep] {
-        let ordered = LayoutRules.ordered(items)
-        guard let divider = ordered.firstIndex(where: { $0.id == Self.dividerID }) else { return [] }
-        return ordered[..<divider].reversed().filter {
-            pendingVisible.contains($0.id) && $0.canHide
-        }.map { ArrangementStep(sourceID: $0.id, placement: .after(Self.dividerID)) }
     }
 
     /// Native width-only switching keeps this physical order in both states.
@@ -127,21 +128,16 @@ struct MenuGroups: Equatable {
             var iterator = live.makeIterator()
             return original.map { liveIDs.contains($0) ? iterator.next()! : $0 }
         }
-        let placed: Set<String>
-        if let divider = ordered.firstIndex(of: Self.dividerID) { placed = Set(ordered.dropFirst(divider + 1)) }
-        else { placed = [] }
-        return MenuGroups(visible: aligned(visible), hidden: aligned(hidden), alwaysHidden: aligned(alwaysHidden),
-                          pendingVisible: pendingVisible.subtracting(placed))
+        return MenuGroups(visible: aligned(visible), hidden: aligned(hidden), alwaysHidden: aligned(alwaysHidden))
     }
 
     func saved(items: [MenuItem], preserving previous: [String: [String]] = [:]) -> [String: [String]] {
-        let keys = Self.uniqueKeys(items)
-        let pending = followingNativeOrder(items).pendingVisible
+        let identities = Self.restorationKeys(items, saved: previous)
+        let keys = identities.compactMapValues { $0.first }
         var result = ["visible": visible.compactMap { keys[$0] }, "hidden": hidden.compactMap { keys[$0] },
-                      "alwaysHidden": alwaysHidden.compactMap { keys[$0] },
-                      "pendingVisible": visible.filter { pending.contains($0) }.compactMap { keys[$0] }]
-        let present = Set(keys.values)
-        for section in ["visible", "hidden", "alwaysHidden", "pendingVisible"] {
+                      "alwaysHidden": alwaysHidden.compactMap { keys[$0] }]
+        let present = Set(identities.values.flatMap { $0 })
+        for section in ["visible", "hidden", "alwaysHidden"] {
             let old = previous[section] ?? []
             for (index, key) in old.enumerated() where !present.contains(key) {
                 let next = old.dropFirst(index + 1).first { result[section, default: []].contains($0) }
@@ -149,8 +145,14 @@ struct MenuGroups: Equatable {
                 else { result[section, default: []].append(key) }
             }
         }
+        // Read-only migration marker for old arrivals still offline. No new
+        // placement tasks are created; consume it when that identity returns.
+        let offlineArrivals = previous["pendingVisible", default: []].filter { !present.contains($0) }
+        if !offlineArrivals.isEmpty { result["pendingVisible"] = offlineArrivals }
         return result
     }
+
+    private static let hosts: Set<String> = ["com.apple.controlcenter", "com.apple.systemuiserver", "com.apple.screencaptureui"]
 
     private static func uniqueKeys(_ items: [MenuItem]) -> [String: String] {
         let pairs = items.compactMap { item -> (String, String)? in
@@ -159,11 +161,36 @@ struct MenuGroups: Equatable {
             let namespace = item.bundleID.isEmpty ? item.window?.ownerBundleID ?? "" : item.bundleID
             guard !namespace.isEmpty,
                   let token = [item.axIdentifier, item.window?.title].compactMap({ $0 }).first(where: { !$0.isEmpty }) else { return nil }
+            if hosts.contains(namespace) {
+                // A host naming another app is not that app's durable identity.
+                if token.contains(".") && !token.hasPrefix("com.apple.menuextra.") && !token.hasPrefix(namespace + ".") { return nil }
+                if (item.bundleID.isEmpty || namespace == "com.apple.controlcenter") &&
+                    (token.hasPrefix("Item-") || token == "statusItem") { return nil }
+            }
             return (item.id, namespace + ":" + token)
         }
         let counts = Dictionary(grouping: pairs, by: { $0.1 }).mapValues(\.count)
         let idCounts = Dictionary(grouping: pairs, by: { $0.0 }).mapValues(\.count)
         return Dictionary(uniqueKeysWithValues: pairs.filter { counts[$0.1] == 1 && idCounts[$0.0] == 1 })
+    }
+
+    private static func restorationKeys(_ items: [MenuItem], saved: [String: [String]]) -> [String: [String]] {
+        let keys = uniqueKeys(items)
+        let counts = Dictionary(grouping: items.filter { !controlIDs.contains($0.id) }, by: \.bundleID).mapValues(\.count)
+        let recorded = Set(["visible", "hidden", "alwaysHidden"].flatMap { saved[$0, default: []] })
+        var result = keys.mapValues { [$0] }
+        for item in items {
+            let namespace = item.bundleID
+            guard !namespace.isEmpty, !hosts.contains(namespace), counts[namespace] == 1,
+                  item.axIdentifier?.isEmpty == false, let key = keys[item.id] else { continue }
+            let oldSource = namespace + ":" + namespace
+            let precise = recorded.filter { $0.hasPrefix(namespace + ":") && $0 != oldSource }
+            // An offline second icon makes a bundle-only alias ambiguous too.
+            guard precise.isSubset(of: [key]) else { continue }
+            var seen = Set<String>()
+            result[item.id] = ([key, oldSource] + hosts.sorted().map { $0 + ":" + namespace }).filter { seen.insert($0).inserted }
+        }
+        return result
     }
 
 }

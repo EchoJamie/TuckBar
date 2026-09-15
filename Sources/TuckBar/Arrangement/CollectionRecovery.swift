@@ -1,4 +1,4 @@
-/// Only complete, stable observations may update membership or start recovery.
+/// Stable observations update records; automatic work is limited to boundary widths.
 struct CollectionRecovery {
     private var previous: [MenuItem] = []
     private var attempted = false
@@ -16,8 +16,8 @@ struct CollectionRecovery {
         return stable
     }
 
-    mutating func shouldStart(needsRepair: Bool) -> Bool {
-        guard needsRepair else { attempted = false; return false }
+    mutating func shouldUpdatePresentation(needed: Bool) -> Bool {
+        guard needed else { attempted = false; return false }
         guard !attempted else { return false }
         markAttempted()
         return true

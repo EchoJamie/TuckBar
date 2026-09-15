@@ -20,6 +20,12 @@ struct MenuItem: Identifiable, Sendable {
     var canMove: Bool { capabilities.canMove }
     var canHide: Bool { !MenuGroups.controlIDs.contains(id) && capabilities.canHide }
 
+    /// Only emitted for explicit arrangement diagnostics; no screen content.
+    var arrangementDescription: String {
+        "id=\(id) bundle=\(bundleID) ax=\(axIdentifier ?? "") window=\(window?.id ?? 0) " +
+            "owner=\(window?.ownerPID ?? 0) token=\(window?.title ?? "") frame=\(frame)"
+    }
+
 }
 
 enum MenuSection: String, CaseIterable {

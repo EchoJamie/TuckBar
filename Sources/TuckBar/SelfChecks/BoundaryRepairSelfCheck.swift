@@ -28,13 +28,13 @@ enum BoundaryRepairSelfCheck {
         check(!recovery.accept(changing, complete: true, canAccept: false), "用户操作期间不采纳新分组")
         check(!recovery.accept(changing, complete: true, canAccept: true) &&
               recovery.accept(changing, complete: true, canAccept: true), "用户操作结束后取得两次完整读数才提交")
-        check(recovery.shouldStart(needsRepair: true), "稳定错位自动进入已有恢复事务")
-        check(!recovery.shouldStart(needsRepair: true), "失败或取消后不重复自动恢复")
+        check(recovery.shouldUpdatePresentation(needed: true), "有效分区需要同步时只允许一轮边界宽度更新")
+        check(!recovery.shouldUpdatePresentation(needed: true), "宽度更新失败或取消后不自动重复尝试")
         check(!recovery.accept(before, complete: true, canAccept: true) &&
               recovery.accept(before, complete: true, canAccept: true) &&
-              !recovery.shouldStart(needsRepair: true), "失败后仍可接纳正常增减，但不重复拖动")
-        check(!recovery.shouldStart(needsRepair: false) && recovery.shouldStart(needsRepair: true),
-              "完整有效状态解除失败标志，下一轮真正错位可恢复")
+              !recovery.shouldUpdatePresentation(needed: true), "宽度失败后仍可接纳正常增减，但不重复切换")
+        check(!recovery.shouldUpdatePresentation(needed: false) && recovery.shouldUpdatePresentation(needed: true),
+              "宽度已匹配后解除失败标志，后续显示状态变化可更新")
         recovery = CollectionRecovery()
         var overlapping = before
         overlapping[1].frame.origin.x = overlapping[0].frame.minX + 4
@@ -102,7 +102,7 @@ enum BoundaryRepairSelfCheck {
                     interleaved = ArrangementTransaction.inserting(source.id, at: placement, into: interleaved)!
                 })
             try CollectionTransition.validateNative(groups: groups, actual: restored)
-            check(interleaved == ["p", a, "h", d, "v", t, "r"], "自动恢复复用现有事务处理成员交错，保留显示区顺序")
+            check(interleaved == ["p", a, "h", d, "v", t, "r"], "主动恢复使用已有事务处理成员交错，保留显示区顺序")
             let allVisible = MenuGroups(visible: ["v", t, "r"], hidden: [])
             var physical = ["v", d, t, a, "r"]
             let result = try await CollectionBoundaryRepair.perform(groups: allVisible, actual: snapshot(physical),

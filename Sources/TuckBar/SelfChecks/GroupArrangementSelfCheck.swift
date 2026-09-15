@@ -20,8 +20,8 @@ enum GroupArrangementSelfCheck {
         check(groups.hidden == ["a", "b"] && groups.visible == [toggle, "music", "sound", "Clock"], "启动保留已保存归属，显示顺序使用实际菜单栏位置")
         let unmanaged = MenuGroups.initial(items: native.filter { $0.id != divider && $0.id != toggle },
                                             divider: native[2], toggle: native[3])
-        check(unmanaged.hidden.isEmpty && unmanaged.visible == ["a", "b", toggle, "music", "sound", "Clock"],
-              "启动新图标只纳入记录，不因位于 D 左侧自动归入收纳")
+        check(unmanaged.hidden == ["a", "b"] && unmanaged.visible == [toggle, "music", "sound", "Clock"],
+              "新规则：未知图标按原生分区记录，不强制纳入显示区")
         let staleSaved = ["visible": ["fixture:sound", toggle, "fixture:music"], "hidden": ["fixture:b", "fixture:a", "fixture:offline"]]
         let synced = MenuGroups.initial(items: native.filter { $0.id != divider && $0.id != toggle },
                                          divider: native[2], toggle: native[3], saved: staleSaved)
@@ -121,7 +121,189 @@ enum GroupArrangementSelfCheck {
             check(moves == noOpMoves, "已经符合整组排列时不发送多余移动")
         } catch { check(false, "已完成排列不应失败") }
 
-        // The Ice-style editor path moves only the explicitly dropped item.
+        // A visible, movable system indicator is a real neighbour even when it
+        // cannot be hidden. Exercise the same preparation used by AppModel.
+        do {
+            var physical = [divider, toggle, "source", "AudioVideoModule", "last"]
+            let current = items(physical)
+            let group = MenuGroups(visible: Array(physical.dropFirst()), hidden: [])
+            let proposed = group.moving("source", to: .before("last"), section: .visible)!
+            let expected = [divider, toggle, "AudioVideoModule", "source", "last"]
+            let plan = try ArrangementTransaction.singleEdit(groups: proposed, actual: current,
+                sourceID: "source", placement: .before("last"))
+            var moved: [String] = []
+            _ = try await ArrangementTransaction.applySingle(expected: plan.expected, first: plan.first,
+                actual: current.filter { !plan.ignored.contains($0.id) }, read: { items(physical) },
+                move: { source, _, placement in
+                    moved.append(source.id)
+                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                })
+            check(physical == expected && moved == ["source"],
+                  "跨过不可收纳但可排序的系统组件，不能过滤中间邻居后误判无需移动")
+        } catch { check(false, "跨过系统组件的主动排序：\(error)") }
+
+        do {
+            var cases = 0
+            // The empty separator may be on either side of the system neighbour.
+            for dividerIndex in 0...4 {
+                for anchorIndex in 0...3 {
+                    var visible = ["one", "AudioVideoModule", "two"]
+                    visible.insert(toggle, at: anchorIndex)
+                    let group = MenuGroups(visible: visible, hidden: [])
+                    for sourceID in visible {
+                        let remaining = visible.filter { $0 != sourceID }
+                        for index in 0...remaining.count {
+                            var physical = visible
+                            physical.insert(divider, at: dividerIndex)
+                            let initial = physical
+                            var intended = remaining
+                            intended.insert(sourceID, at: index)
+                            let placement: Placement = index < remaining.count ? .before(remaining[index]) : .after(remaining.last!)
+                            let proposed = group.moving(sourceID, to: placement, section: .visible)!
+                            let plan = try ArrangementTransaction.singleEdit(groups: proposed, actual: items(physical), sourceID: sourceID, placement: placement)
+                            var moved: [String] = []
+                            _ = try await ArrangementTransaction.applySingle(expected: plan.expected, first: plan.first,
+                                actual: items(physical).filter { !plan.ignored.contains($0.id) }, read: { items(physical) },
+                                move: { source, _, placement in
+                                    moved.append(source.id)
+                                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                                })
+                            guard physical.filter({ $0 != divider }) == intended,
+                                  moved == (initial.filter({ $0 != divider }) == intended ? [] : [sourceID]) else {
+                                throw ArrangementFailure.incomplete
+                            }
+                            cases += 1
+                        }
+                    }
+                }
+            }
+            check(cases == 320, "320 种系统组件插入：空分隔项各位置、TuckBar 各位置及双向拖动遵守用户落点")
+        } catch { check(false, "系统邻居与空边界组合：\(error)") }
+
+        do {
+            for boundary in [divider, MenuGroups.alwaysDividerID] {
+                var physical = ["a", "AudioVideoModule", "b", boundary, toggle, "right"]
+                if boundary != divider { physical.insert(divider, at: 5) }
+                let group = MenuGroups(visible: ["AudioVideoModule", toggle, "right"],
+                    hidden: boundary == divider ? ["a", "b"] : [], alwaysHidden: boundary == divider ? [] : ["a", "b"])
+                let section: MenuSection = boundary == divider ? .hidden : .disabled
+                let proposed = group.moving("a", to: .after("b"), section: section)!
+                let plan = try ArrangementTransaction.singleEdit(groups: proposed, actual: items(physical), sourceID: "a", placement: .after("b"))
+                var moved: [String] = []
+                _ = try await ArrangementTransaction.applySingle(expected: plan.expected, first: plan.first,
+                    actual: items(physical).filter { !plan.ignored.contains($0.id) }, read: { items(physical) },
+                    move: { source, _, placement in
+                        moved.append(source.id)
+                        physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                    })
+                check(plan.ignored.contains("AudioVideoModule") && physical.filter({ ["a", "b"].contains($0) }) == ["b", "a"] && moved == ["a"],
+                      "\(section.title)内系统状态项维持例外位置，整理不顺带搬走它")
+            }
+        } catch { check(false, "收纳内系统例外回归：\(error)") }
+
+        // Reproduce a move entirely to the right of TuckBar. Checking only the
+        // source and its final next neighbour would incorrectly call this a no-op.
+        do {
+            var order = [divider, toggle, "first", "middle", "last"]
+            var moved: [String] = []
+            let expected = [divider, toggle, "middle", "first", "last"]
+            let result = try await ArrangementTransaction.applySingle(expected: expected,
+                first: ArrangementStep(sourceID: "first", placement: .before("last")),
+                actual: items(order), read: { items(order) }, move: { source, _, placement in
+                    moved.append(source.id)
+                    order = ArrangementTransaction.inserting(source.id, at: placement, into: order)!
+                })
+            check(order == expected && result.map(\.id) == expected && moved == ["first"],
+                  "TuckBar 右侧向右插入必须跨过中间图标，不能被误判为无需移动")
+        } catch { check(false, "TuckBar 右侧插入：\(error)") }
+
+        do {
+            var cases = 0
+            for anchorIndex in 0...3 {
+                var visible = ["one", "two", "three"]
+                visible.insert(toggle, at: anchorIndex)
+                let group = MenuGroups(visible: visible, hidden: [])
+                for sourceID in visible {
+                    let remaining = visible.filter { $0 != sourceID }
+                    for index in 0...remaining.count {
+                        var order = [divider] + visible
+                        let initial = order
+                        let destination: Placement = index < remaining.count ? .before(remaining[index]) : .after(remaining.last!)
+                        let proposed = group.moving(sourceID, to: destination, section: .visible)!
+                        let expected = proposed.nativeOrder(available: Set(order))
+                        let sourceIndex = expected.firstIndex(of: sourceID)!
+                        let first: Placement = sourceIndex + 1 < expected.count ? .before(expected[sourceIndex + 1]) : .after(expected[sourceIndex - 1])
+                        var moved: [String] = []
+                        let result = try await ArrangementTransaction.applySingle(expected: expected,
+                            first: ArrangementStep(sourceID: sourceID, placement: first), actual: items(order),
+                            read: { items(order) }, move: { source, _, placement in
+                                moved.append(source.id)
+                                order = ArrangementTransaction.inserting(source.id, at: placement, into: order)!
+                            })
+                        guard result.map(\.id) == expected, moved == (initial == expected ? [] : [sourceID]) else {
+                            throw ArrangementFailure.incomplete
+                        }
+                        cases += 1
+                    }
+                }
+            }
+            check(cases == 64, "64 种显示区插入覆盖 TuckBar 各位置、左右移动和重复落点，仅移动指定图标")
+        } catch { check(false, "显示区插入完整性：\(error)") }
+
+        // An inert separator is not a sorting prerequisite. Reproduce ordinary
+        // edits while the empty always-hidden separator sits among hidden icons.
+        let always = MenuGroups.alwaysDividerID
+        let ordinary = MenuGroups(visible: ["v", toggle, "r"], hidden: ["h1", "h2", "h3"])
+        for (sourceID, placement, section) in [
+            ("h2", Placement.after("h3"), MenuSection.hidden),
+            ("h2", Placement.before("v"), MenuSection.visible),
+            ("v", Placement.after(toggle), MenuSection.visible)
+        ] {
+            var order = ["h1", "h2", always, "h3", divider, "v", toggle, "r"]
+            let before = order
+            let proposed = ordinary.moving(sourceID, to: placement, section: section)!
+            let excluded = proposed.unusedBoundaryIDs
+            var moved: [String] = []
+            do {
+                try CollectionTransition.validateNative(groups: ordinary, actual: items(order))
+                let after = try await ArrangementTransaction.applySingle(
+                    expected: proposed.nativeOrder(available: Set(order)).filter { !excluded.contains($0) },
+                    first: ArrangementStep(sourceID: sourceID, placement: placement),
+                    actual: items(order).filter { !excluded.contains($0.id) }, read: { items(order) },
+                    move: { source, _, placement in
+                        moved.append(source.id)
+                        order = ArrangementTransaction.inserting(source.id, at: placement, into: order)!
+                    })
+                try CollectionTransition.validateNative(groups: proposed, actual: after)
+                check(moved == [sourceID] && before.filter { $0 != sourceID } == order.filter { $0 != sourceID },
+                      "空完全隐藏边界无需搬动，主动整理只移动源图标：\(sourceID) → \(section.title)")
+            } catch { check(false, "空边界下主动整理：\(error)") }
+        }
+        do {
+            var order = ["v", always, divider, toggle, "r"]
+            let allVisible = MenuGroups(visible: ["v", toggle, "r"], hidden: [])
+            let proposed = allVisible.moving("v", to: .after("r"), section: .visible)!
+            let excluded = proposed.unusedBoundaryIDs
+            var moved: [String] = []
+            for _ in 0..<2 {
+                let result = try await ArrangementTransaction.applySingle(
+                    expected: proposed.nativeOrder(available: Set(order)).filter { !excluded.contains($0) },
+                    first: ArrangementStep(sourceID: "v", placement: .after("r")),
+                    actual: items(order).filter { !excluded.contains($0.id) }, read: { items(order) },
+                    move: { source, _, placement in
+                        moved.append(source.id)
+                        order = ArrangementTransaction.inserting(source.id, at: placement, into: order)!
+                    })
+                try CollectionTransition.validateNative(groups: proposed, actual: result)
+                check(Set(result.map(\.id)) == Set(order), "两组为空时排序及重复落点均保留完整回读")
+            }
+            check(moved == ["v"], "两条空边界均不搬动，重复落点不发送手势")
+            let activated = allVisible.moving("v", to: .before(always), section: .disabled)!
+            check(allVisible.unusedBoundaryIDs.subtracting(activated.unusedBoundaryIDs) == [always],
+                  "主动拖入空组时仍识别需要就位的边界，不能当作无关项忽略")
+        } catch { check(false, "空组排序与激活：\(error)") }
+
+        // The editor path moves only the explicitly dropped item.
         // Repair remains independently tested above and is not called by a drop.
         physical = ["a", "b", divider, "music", toggle, "sound", "Clock"]; moves = 0
         let singleExpected = ["a", "b", "music", divider, toggle, "sound", "Clock"]

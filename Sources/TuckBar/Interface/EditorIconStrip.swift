@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import os
 
 struct EditorIconStrip: NSViewRepresentable {
     let section: MenuSection
@@ -194,6 +195,8 @@ private final class IconStripView: NSView, NSDraggingSource {
         context == .withinApplication ? .move : []
     }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle").notice(
+            "editor session ended operation=\(operation.rawValue, privacy: .public) nativeMoving=\(self.model?.isMoving == true, privacy: .public)")
         model?.editorDrag = nil; model?.draggedID = nil
     }
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
@@ -208,14 +211,12 @@ private final class IconStripView: NSView, NSDraggingSource {
             return []
         }
         if let event = NSApp.currentEvent { _ = autoscroll(with: event) }
-        var x = convert(sender.draggingLocation, from: nil).x
-        if let gap = slots.first(where: { $0.item == nil })?.rect {
-            if x >= gap.minX && x <= gap.maxX { return .move }
-            if x > gap.maxX { x -= gap.width }
+        let x = convert(sender.draggingLocation, from: nil).x
+        let placeholder = slots.firstIndex(where: { $0.item == nil }).map {
+            (index: slots[..<$0].compactMap(\.item).count, frame: slots[$0].rect)
         }
         let members = model.editorItems(in: section).filter { $0.id != drag.sourceID }
-        drag.destination = section
-        drag.index = EditorDrag.insertion(at: x, widths: members.map { $0.frame.width }, origin: contentOriginX)
+        drag.updateDestination(section, at: x, widths: members.map { $0.frame.width }, origin: contentOriginX, placeholder: placeholder)
         model.editorDrag = drag
         return .move
     }
@@ -226,7 +227,11 @@ private final class IconStripView: NSView, NSDraggingSource {
     }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { updateDrop(sender) == .move }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let model, let drag = model.editorDrag, drag.destination == section else { return false }
+        guard let model, let drag = model.editorDrag, drag.destination == section else {
+            Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle").notice(
+                "editor drop rejected row=\(self.section.rawValue, privacy: .public) destination=\(self.model?.editorDrag?.destination?.rawValue ?? "none", privacy: .public)")
+            return false
+        }
         model.commitEditorDrop(drag)
         return true
     }
