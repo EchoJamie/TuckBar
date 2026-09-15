@@ -3,7 +3,15 @@ import ApplicationServices
 
 struct ScanResult: Sendable {
     let items: [MenuItem]
-    let timedOutApps: Int
+    let timedOutPIDs: Set<pid_t>
+
+    func isComplete(known: [MenuItem]) -> Bool {
+        // A stalled app without menu items must not block menu bar management.
+        let participants = Set((known + items).flatMap { item in
+            [item.pid] + [item.window?.ownerPID].compactMap { $0 }
+        })
+        return timedOutPIDs.isDisjoint(with: participants)
+    }
 }
 
 /// Reads each source application's extras bar, instead of treating Control Center's
@@ -16,21 +24,23 @@ final class AccessibilityReader: @unchecked Sendable {
             queue.async {
                 let windows = ItemWindow.readMenuBar()
                 var items: [MenuItem] = []
-                var timedOut = 0
+                var timedOut = Set<pid_t>()
                 for app in apps {
+                    var incomplete = false
+                    defer { if incomplete { timedOut.insert(app.pid) } }
                     let element = AXUIElementCreateApplication(app.pid)
                     AXUIElementSetMessagingTimeout(element, 0.15)
                     var rawBar: CFTypeRef?
                     let status = AXUIElementCopyAttributeValue(element, kAXExtrasMenuBarAttribute as CFString, &rawBar)
-                    if status == .cannotComplete { timedOut += 1 }
+                    if status == .cannotComplete { timedOut.insert(app.pid) }
                     guard status == .success, let rawBar, CFGetTypeID(rawBar) == AXUIElementGetTypeID() else { continue }
                     let bar = unsafeBitCast(rawBar, to: AXUIElement.self)
-                    guard let children = Self.attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else { continue }
+                    guard let children = Self.attribute(bar, kAXChildrenAttribute, timedOut: &incomplete) as? [AXUIElement] else { continue }
                     for child in children {
-                        guard let frame = Self.frame(child), frame.height > 0, frame.width > 0 else { continue }
-                        let identifier = Self.attribute(child, kAXIdentifierAttribute) as? String
+                        guard let frame = Self.frame(child, timedOut: &incomplete), frame.height > 0, frame.width > 0 else { continue }
+                        let identifier = Self.attribute(child, kAXIdentifierAttribute, timedOut: &incomplete) as? String
                         let label = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
-                            .compactMap { Self.attribute(child, $0) as? String }
+                            .compactMap { Self.attribute(child, $0, timedOut: &incomplete) as? String }
                             .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                         let token = identifier.flatMap { $0.isEmpty ? nil : $0 } ?? "ax-\(CFHash(child))"
                         var item = MenuItem(id: "\(app.pid):\(token)", pid: app.pid,
@@ -41,20 +51,22 @@ final class AccessibilityReader: @unchecked Sendable {
                         items.append(item)
                     }
                 }
-                continuation.resume(returning: ScanResult(items: MenuItemDiscovery.merge(items, windows: windows), timedOutApps: timedOut))
+                continuation.resume(returning: ScanResult(items: MenuItemDiscovery.merge(items, windows: windows), timedOutPIDs: timedOut))
             }
         }
     }
 
-    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    private static func attribute(_ element: AXUIElement, _ name: String, timedOut: inout Bool) -> CFTypeRef? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        let status = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        if status == .cannotComplete { timedOut = true }
+        guard status == .success else { return nil }
         return value
     }
 
-    private static func frame(_ element: AXUIElement) -> CGRect? {
-        guard let rawPoint = attribute(element, kAXPositionAttribute),
-              let rawSize = attribute(element, kAXSizeAttribute),
+    private static func frame(_ element: AXUIElement, timedOut: inout Bool) -> CGRect? {
+        guard let rawPoint = attribute(element, kAXPositionAttribute, timedOut: &timedOut),
+              let rawSize = attribute(element, kAXSizeAttribute, timedOut: &timedOut),
               CFGetTypeID(rawPoint) == AXValueGetTypeID(), CFGetTypeID(rawSize) == AXValueGetTypeID() else { return nil }
         let pointValue = unsafeBitCast(rawPoint, to: AXValue.self)
         let sizeValue = unsafeBitCast(rawSize, to: AXValue.self)

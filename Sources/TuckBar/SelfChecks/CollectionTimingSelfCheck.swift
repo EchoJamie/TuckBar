@@ -206,6 +206,39 @@ enum CollectionTimingSelfCheck {
         physical.removeAll { $0 == "indicator" }
         check(CollectionBoundaryGeometry.matches(snapshot(), before: beforeIndicatorGone, width: 1024),
               "扩大边界时临时常驻项消失，按其释放的实际空间核对左侧位移")
+        do {
+            for removed in ["h1", "left", "right"] {
+                physical = ["h1", "h2", b, "left", t, "right"]; closed = false
+                let before = snapshot()
+                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: before,
+                    read: { physical.removeAll { $0 == removed }; return snapshot() },
+                    resizeBoundary: { hide, _ in closed = hide; return hide ? 1024 : 24 })
+                check(!physical.contains(removed) && closed,
+                      "边界伸缩期间 \(removed) 正常消失，不撤销已完成收起")
+            }
+            physical = ["h1", "h2", b, "left", t, "right"]; closed = false
+            let before = snapshot()
+            _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: before,
+                read: { if !physical.contains("new") { physical.insert("new", at: physical.firstIndex(of: t)!) }; return snapshot() },
+                resizeBoundary: { hide, _ in closed = hide; return hide ? 1024 : 24 })
+            check(closed && physical.contains("new"), "边界伸缩期间显示区新增图标，按真实新增槽位核对位移")
+            physical = [b, "left", t, "right"]
+            check(CollectionTransition.needsResize(groups: groups, collapsed: true, actual: snapshot(), boundaryID: b, length: 5000),
+                  "最后一个收纳成员消失后需缩回空边界")
+            physical.insert("h1", at: 0)
+            check(CollectionTransition.needsResize(groups: groups, collapsed: true, actual: snapshot(), boundaryID: b, length: 1),
+                  "保存的收纳成员返回时，即使收起标志未变也需重新加宽边界")
+            check(!CollectionTransition.needsResize(groups: groups, collapsed: false, actual: snapshot(), boundaryID: b, length: 1),
+                  "用户选择展开时成员返回仍保持展开")
+            physical = ["h1", "h2", b, "left", t, "right"]; closed = false
+            let unknownBefore = snapshot()
+            do {
+                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: unknownBefore,
+                    read: { physical.insert("unknown", at: 0); return snapshot() },
+                    resizeBoundary: { hide, _ in closed = hide; return hide ? 1024 : 24 })
+                check(false, "未知新增项进入隐藏区不能宣布收起成功")
+            } catch ArrangementFailure.observation { check(true, "隐藏区出现未知项时退回观察，不误藏或继续发送手势") }
+        } catch { check(false, "成员增减下的边界伸缩：\(error)") }
         return passed
     }
 }

@@ -220,7 +220,7 @@ enum GroupArrangementSelfCheck {
         for index in known.indices { known[index].window = windows[index] }
         let shifted = windows.map { ItemWindow(id: $0.id, ownerPID: $0.ownerPID, ownerBundleID: $0.ownerBundleID, title: $0.title, frame: $0.frame.offsetBy(dx: -4000, dy: 0), layer: $0.layer) }
         check(CollectionSnapshot.resolve(items: known, windows: shifted)?.first?.frame == shifted.first?.frame, "通过同窗口身份读取收起后负坐标，不遍历应用辅助功能树")
-        check(CollectionSnapshot.resolve(items: known, windows: Array(windows.dropFirst())) == nil, "窗口消失时放弃快速读取")
+        check(CollectionSnapshot.resolve(items: known, windows: Array(windows.dropFirst()))?.map(\.id) == Array(known.dropFirst()).map(\.id), "窗口消失时保留其余在线身份，分组中的离线成员独立保留")
         check(CollectionSnapshot.resolve(items: known, windows: windows + [windows[0]]) == nil, "窗口新增或重复时放弃快速读取")
         let replaced = [ItemWindow(id: 1, ownerPID: 99, ownerBundleID: "fixture", title: "one", frame: windows[0].frame, layer: 25), windows[1]]
         check(CollectionSnapshot.resolve(items: known, windows: replaced) == nil, "窗口 ID 被另一进程复用时不得沿用身份")

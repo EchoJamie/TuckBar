@@ -20,21 +20,28 @@ enum BoundaryRepairSelfCheck {
         var order = ["h1", "h2", a, "h3", d, "v", t, "r"]
         let before = snapshot(order)
         var recovery = CollectionRecovery()
-        check(!recovery.observe(needsRepair: true, actual: before, canStart: true), "首次错位读数不直接触发自动拖动")
         let changing = snapshot(["h1", a, "h2", "h3", d, "v", t, "r"])
-        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true), "布局仍在变化时等待稳定")
-        check(!recovery.observe(needsRepair: true, actual: changing, canStart: false), "用户拖动或菜单打开时不自动恢复")
-        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true), "用户操作结束后重新核对稳定性")
-        check(recovery.observe(needsRepair: true, actual: changing, canStart: true), "稳定错位自动进入已有恢复事务")
-        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true), "恢复失败后轮询不重复自动拖动")
-        check(!recovery.observe(needsRepair: true, actual: before, canStart: true), "失败后的部分移动不重新开启自动恢复")
-        check(!recovery.observe(needsRepair: false, actual: before, canStart: true), "有效分区只同步并解除本轮失败状态")
-        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true) &&
-              recovery.observe(needsRepair: true, actual: changing, canStart: true), "恢复有效后发生的新错位可再次自动处理")
+        check(!recovery.accept(before, complete: true, canAccept: true), "首次读数不提交分组或触发自动拖动")
+        check(!recovery.accept(changing, complete: true, canAccept: true), "布局仍在变化时不提交状态")
+        check(!recovery.accept(changing, complete: false, canAccept: true), "不完整读取不得作为稳定观察")
+        check(!recovery.accept(changing, complete: true, canAccept: true), "不完整读取打断连续稳定性")
+        check(!recovery.accept(changing, complete: true, canAccept: false), "用户操作期间不采纳新分组")
+        check(!recovery.accept(changing, complete: true, canAccept: true) &&
+              recovery.accept(changing, complete: true, canAccept: true), "用户操作结束后取得两次完整读数才提交")
+        check(recovery.shouldStart(needsRepair: true), "稳定错位自动进入已有恢复事务")
+        check(!recovery.shouldStart(needsRepair: true), "失败或取消后不重复自动恢复")
+        check(!recovery.accept(before, complete: true, canAccept: true) &&
+              recovery.accept(before, complete: true, canAccept: true) &&
+              !recovery.shouldStart(needsRepair: true), "失败后仍可接纳正常增减，但不重复拖动")
+        check(!recovery.shouldStart(needsRepair: false) && recovery.shouldStart(needsRepair: true),
+              "完整有效状态解除失败标志，下一轮真正错位可恢复")
         recovery = CollectionRecovery()
-        recovery.markAttempted()
-        check(!recovery.observe(needsRepair: true, actual: changing, canStart: true) &&
-              !recovery.observe(needsRepair: true, actual: changing, canStart: true), "用户取消或手动整理失败后保留手动重试")
+        var overlapping = before
+        overlapping[1].frame.origin.x = overlapping[0].frame.minX + 4
+        check(!recovery.accept(overlapping, complete: true, canAccept: true) &&
+              !recovery.accept(overlapping, complete: true, canAccept: true), "重叠快照重复出现也不能提交分组")
+        check(!recovery.accept(before, complete: true, canAccept: true) &&
+              recovery.accept(before, complete: true, canAccept: true), "重叠结束后需两次有效读数")
         do {
             try CollectionTransition.validateNative(groups: groups, actual: before)
             // The old assertion mistook an inert empty boundary for a product
@@ -125,6 +132,48 @@ enum BoundaryRepairSelfCheck {
         } catch ArrangementFailure.incomplete { check(true, "回读未确认边界到位时继续保留恢复入口") }
         catch { check(false, "未移动应报告 incomplete") }
 
+        do {
+            var physical = ["h1", "h2", a, "h3", "v", d, t, "r"]
+            var moved: [String] = []
+            let result = try await CollectionBoundaryRepair.perform(groups: groups, actual: snapshot(physical),
+                read: { snapshot(physical) }, move: { source, _, placement in
+                    moved.append(source.id)
+                    physical.removeAll { $0 == "h2" }
+                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                    if !physical.contains("new-right") { physical.append("new-right") }
+                })!
+            try CollectionTransition.validateNative(groups: groups, actual: result)
+            check(moved == [d, a] && !physical.contains("h2") && physical.contains("new-right"),
+                  "边界修复期间非目标成员消失、右侧新增，只重读并移动两条边界")
+            var interleaved = ["h", a, "p", d, "v", t, "r"]
+            let mixed = MenuGroups(visible: ["v", t, "r"], hidden: ["h"], alwaysHidden: ["p"])
+            _ = try await ArrangementTransaction.applyLocal(expected: mixed.nativeOrder(available: Set(interleaved)),
+                read: { snapshot(interleaved) }, move: { source, _, placement in
+                    interleaved.removeAll { $0 == "r" }
+                    interleaved = ArrangementTransaction.inserting(source.id, at: placement, into: interleaved)!
+                })
+            check(interleaved == ["p", a, "h", d, "v", t], "成员交错恢复允许无关成员消失，继续核对存活成员目标排列")
+        } catch { check(false, "恢复期间正常成员增减：\(error)") }
+        do {
+            let members = MenuGroups(visible: ["v", t, "r"], hidden: ["h1", "h2"], alwaysHidden: ["p"])
+            var physical = ["p", "h1", a, d, "h2", "v", t, "r"]
+            let initial = snapshot(physical)
+            var sources: [String] = []
+            _ = try await CollectionBoundaryRepair.perform(groups: members, actual: initial,
+                read: { physical.removeAll { $0 == "h2" }; return snapshot(physical) },
+                move: { source, _, placement in
+                    sources.append(source.id)
+                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                })
+            check(sources == [a] && !physical.contains("h2"),
+                  "拾取前普通成员移除后按新布局重算边界，不执行过期步骤")
+        } catch { check(false, "边界步骤重新计算：\(error)") }
+        let noTimeout = ScanResult(items: before, timedOutPIDs: [])
+        check(noTimeout.isComplete(known: before), "完整读取可进入稳定检测")
+        check(!ScanResult(items: [], timedOutPIDs: [1]).isComplete(known: before),
+              "已有菜单项所属进程读取超时，不能把项目缺失当作退出")
+        check(ScanResult(items: before, timedOutPIDs: [999]).isComplete(known: before),
+              "无菜单栏项目的其他进程超时不阻塞收纳管理")
         let saved = groups.saved(items: before, preserving: ["hidden": ["fixture:offline"]])
         let replacements = snapshot(["h1", "h2", a, "h3", d, "v", t, "r"], generation: 2)
         let restored = MenuGroups.initial(items: replacements, divider: replacements.first { $0.id == d }!,

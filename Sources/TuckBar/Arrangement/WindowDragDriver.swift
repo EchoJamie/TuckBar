@@ -42,7 +42,7 @@ enum WindowDragDriver {
               CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty else { throw DragError.mouseBusy }
         guard let initialFrame = NativeMenuWindows.frame(of: window.id),
               let targetFrame = NativeMenuWindows.frame(of: targetWindow.id) else { throw WindowDragFailure.unavailable }
-        guard let source = CGEventSource(stateID: .hidSystemState), let cursor = CGEvent(source: nil)?.location,
+        guard let source = CGEventSource(stateID: .hidSystemState),
               let down = WindowGesture.event(type: .leftMouseDown, point: CGPoint(x: -32000, y: -32000),
                                              window: window, recipient: window.ownerPID, source: source),
               let release = WindowGesture.event(type: .leftMouseUp, point: CGPoint(x: item.frame.midX, y: item.frame.midY),
@@ -56,11 +56,11 @@ enum WindowDragDriver {
         defer {
             if let monitor { NSEvent.removeMonitor(monitor) }
             if !completed {
-                // Release both delivery paths even if the down acknowledgement timed out or the task was cancelled.
-                release.post(tap: .cgSessionEventTap)
+                // Release the owner even if delivery timed out or the task was cancelled.
                 release.postToPid(window.ownerPID)
             }
-            if !userMoved { CGWarpMouseCursorPosition(cursor) }
+            // This gesture addresses windows. Do not write an earlier cursor
+            // position back after asynchronous delivery or layout read-back.
         }
         source.localEventsSuppressionInterval = 0
         let permittedEvents: CGEventFilterMask = [.permitLocalKeyboardEvents, .permitSystemDefinedEvents, .permitLocalMouseEvents]
@@ -117,18 +117,16 @@ enum WindowDragDriver {
     }
 }
 
-/// A short-lived handshake: a tagged probe reaches the owner queue, the event traverses
-/// the session tap, then is delivered to that owner. It never consumes unrelated events.
+/// Deliver and acknowledge only in the owning process. Posting the same mouse
+/// event through the session stream also moves the user's cursor to its coordinates.
 @MainActor
 private final class ItemEventDelivery {
     private let event: CGEvent
     private let pid: pid_t
-    private let probeToken = Int64.random(in: Int64.min ... -1)
     private var continuation: CheckedContinuation<Void, Error>?
-    private var ports: [CFMachPort] = []
-    private var sources: [CFRunLoopSource] = []
+    private var port: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
     private var timeout: Timer?
-    private var receivedProbe = false
 
     init(event: CGEvent, pid: pid_t) { self.event = event; self.pid = pid }
 
@@ -152,32 +150,23 @@ private final class ItemEventDelivery {
                 Unmanaged<ItemEventDelivery>.fromOpaque(pointer).takeUnretainedValue().receive(type: type, event: event)
             }
         }
-        guard let probe = CGEvent(source: nil) else { finish(DragError.eventCreation); return }
-        probe.setIntegerValueField(.eventSourceUserData, value: probeToken)
-        guard let ownerTap = CGEvent.tapCreateForPid(pid: pid, place: .tailAppendEventTap, options: .defaultTap,
-                                                     eventsOfInterest: 1 << CGEventType.null.rawValue, callback: callback, userInfo: pointer) else {
+        guard let ownerTap = CGEvent.tapCreateForPid(pid: pid, place: .tailAppendEventTap, options: .listenOnly,
+                                                     eventsOfInterest: 1 << event.type.rawValue, callback: callback, userInfo: pointer) else {
             finish(WindowDragFailure.delivery); return
         }
-        ports.append(ownerTap)
-        guard let sessionTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
-                                                eventsOfInterest: 1 << event.type.rawValue, callback: callback, userInfo: pointer) else {
+        port = ownerTap
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, ownerTap, 0) else {
             finish(WindowDragFailure.delivery); return
         }
-        ports.append(sessionTap)
-        for port in ports {
-            guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
-                finish(WindowDragFailure.delivery); return
-            }
-            sources.append(source)
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-            CGEvent.tapEnable(tap: port, enable: true)
-        }
+        runLoopSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: ownerTap, enable: true)
         let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.finish(WindowDragFailure.delivery) }
         }
         timeout = timer
         RunLoop.main.add(timer, forMode: .common)
-        probe.postToPid(pid)
+        event.postToPid(pid)
     }
 
     private func receive(type: CGEventType, event received: CGEvent) -> Unmanaged<CGEvent>? {
@@ -187,14 +176,7 @@ private final class ItemEventDelivery {
             return Unmanaged.passUnretained(received)
         }
         let token = received.getIntegerValueField(.eventSourceUserData)
-        if type == .null && token == probeToken {
-            guard !receivedProbe else { return nil }
-            receivedProbe = true
-            event.post(tap: .cgSessionEventTap)
-            return nil
-        }
-        if receivedProbe && type == event.type && token == event.getIntegerValueField(.eventSourceUserData) {
-            event.postToPid(pid)
+        if type == event.type && token == event.getIntegerValueField(.eventSourceUserData) {
             finish(nil)
         }
         return Unmanaged.passUnretained(received)
@@ -205,9 +187,9 @@ private final class ItemEventDelivery {
         self.continuation = nil
         timeout?.invalidate()
         timeout = nil
-        for port in ports { CGEvent.tapEnable(tap: port, enable: false); CFMachPortInvalidate(port) }
-        for source in sources { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        ports = []; sources = []
+        if let port { CGEvent.tapEnable(tap: port, enable: false); CFMachPortInvalidate(port) }
+        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
+        port = nil; runLoopSource = nil
         if let error { continuation.resume(throwing: error) } else { continuation.resume() }
     }
 }

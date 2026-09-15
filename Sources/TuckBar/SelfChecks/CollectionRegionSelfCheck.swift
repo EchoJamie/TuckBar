@@ -66,13 +66,13 @@ enum CollectionRegionSelfCheck {
         }
         for index in known.indices { known[index].window = windows[index] }
         let newRight = ItemWindow(id: 3, ownerPID: 2, ownerBundleID: "other", title: "new", frame: CGRect(x: 96, y: 0, width: 24, height: 24), layer: 25)
-        check(CollectionSnapshot.resolve(items: known, windows: [windows[0], newRight], ignoringChangesRightOf: 24)?.map(\.id) == ["h1"],
-              "右侧窗口增删可直接使用快速回读，不遍历所有应用 AX 树")
+        check(CollectionSnapshot.resolve(items: known, windows: [windows[0], newRight]) == nil,
+              "右侧新增窗口也进入完整发现，避免永久漏记显示成员")
         let newLeft = ItemWindow(id: 3, ownerPID: 2, ownerBundleID: "other", title: "new", frame: CGRect(x: -32, y: 0, width: 24, height: 24), layer: 25)
-        check(CollectionSnapshot.resolve(items: known, windows: windows + [newLeft], ignoringChangesRightOf: 24) == nil,
-              "局部区域出现新窗口时仍完整识别身份")
-        check(CollectionSnapshot.resolve(items: known, windows: [windows[1]], ignoringChangesRightOf: 24) == nil,
-              "局部窗口消失时不以右侧宽松规则掩盖")
+        check(CollectionSnapshot.resolve(items: known, windows: windows + [newLeft]) == nil,
+              "隐藏侧新增窗口仍需完整识别身份")
+        check(CollectionSnapshot.resolve(items: known, windows: [windows[1]])?.map(\.id) == [known[1].id],
+              "收纳窗口正常消失直接更新在线集合，源与目标由实际移动事务保护")
         let backdrop = ItemWindow(id: 10, ownerPID: 9, ownerBundleID: "", title: "Menubar", frame: windows[0].frame, layer: Int(CGWindowLevelForKey(.mainMenuWindow)))
         let placeholder = ItemWindow(id: 11, ownerPID: 9, ownerBundleID: "com.apple.controlcenter", title: "", frame: windows[0].frame, layer: 25, isOnScreen: false)
         let visibleAnonymous = ItemWindow(id: 12, ownerPID: 9, ownerBundleID: "com.apple.controlcenter", title: "", frame: windows[0].frame, layer: 25)
@@ -85,10 +85,8 @@ enum CollectionRegionSelfCheck {
               "已识别的匿名收纳窗口始终保留，不能误删真实隐藏成员")
         check(CollectionSnapshot.candidates(windows: [visibleAnonymous, namedHidden], items: known) == [visibleAnonymous, namedHidden],
               "新增可见匿名窗口和命名离屏窗口仍要求识别身份")
-        check(CollectionSnapshot.resolve(items: known, windows: [windows[1]], allowingMissing: [known[0].id])?.map(\.id) == [known[1].id],
-              "已确认常驻的临时指示器消失时直接移出快照，不重新扫描所有应用")
-        check(CollectionSnapshot.resolve(items: known, windows: [windows[0]], allowingMissing: [known[0].id]) == nil,
-              "允许常驻项消失不放宽收纳成员的窗口验证")
+        check(CollectionSnapshot.resolve(items: known, windows: [windows[0]])?.map(\.id) == [known[0].id],
+              "显示项正常消失同样更新在线集合，不扫描全部应用")
         return passed
     }
 }

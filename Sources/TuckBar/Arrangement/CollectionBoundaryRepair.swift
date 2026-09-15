@@ -42,28 +42,47 @@ enum CollectionBoundaryRepair {
     static func perform(groups: MenuGroups, actual: [MenuItem],
                         read: () async throws -> [MenuItem],
                         move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem]? {
-        guard let steps = try plan(groups: groups, actual: actual) else { return nil }
-        let ignored = CollectionTransition.systemExemptions(actual)
-        let originalItems = LayoutRules.ordered(actual).map(\.id).filter { !boundaryIDs.contains($0) && !ignored.contains($0) }
+        let known = Set(groups.visible + groups.hidden + groups.alwaysHidden).union(MenuGroups.controlIDs)
+        func participants(_ items: [MenuItem]) throws -> [MenuItem] {
+            let ordered = LayoutRules.ordered(items)
+            guard let divider = ordered.firstIndex(where: { $0.id == MenuGroups.dividerID }) else { throw ArrangementFailure.changed }
+            let ignored = CollectionTransition.systemExemptions(items)
+            guard ordered[..<divider].allSatisfy({ known.contains($0.id) || ignored.contains($0.id) }) else {
+                // A new unclassified item must be observed before anything hides it.
+                throw ArrangementFailure.observation
+            }
+            return items.filter { known.contains($0.id) || ignored.contains($0.id) }
+        }
+        guard try plan(groups: groups, actual: participants(actual)) != nil else { return nil }
         var current = actual
-        for step in steps {
+        var moved = Set<String>()
+        while let step = try plan(groups: groups, actual: participants(current))?.first {
             try Task.checkCancellation()
-            // Re-read before each pickup; app restart/removal mid-repair is a
-            // real conflict, unlike the stale separator position being repaired.
+            let beforeRead = current
             current = try await read()
-            guard LayoutRules.ordered(current).map(\.id).filter({ !boundaryIDs.contains($0) && !ignored.contains($0) }) == originalItems,
-                  let source = current.first(where: { $0.id == step.sourceID }),
-                  let target = current.first(where: { $0.id == step.placement.targetID }) else {
+            let ignored = CollectionTransition.systemExemptions(beforeRead).union(CollectionTransition.systemExemptions(current))
+            guard ArrangementTransaction.preservesSurvivingOrder(before: beforeRead, after: current,
+                excluding: boundaryIDs.union(ignored)),
+                current.contains(where: { $0.id == step.placement.targetID }) else { throw ArrangementFailure.changed }
+            // Replan for ordinary membership changes before picking up a boundary.
+            guard let refreshed = try plan(groups: groups, actual: participants(current)) else { throw ArrangementFailure.changed }
+            guard let next = refreshed.first else { break }
+            guard moved.insert(next.sourceID).inserted else { throw ArrangementFailure.incomplete }
+            guard let source = current.first(where: { $0.id == next.sourceID }),
+                  let target = current.first(where: { $0.id == next.placement.targetID }) else { throw ArrangementFailure.changed }
+            let beforeMove = current
+            try await move(source, target, next.placement)
+            try Task.checkCancellation()
+            current = try await read()
+            guard current.contains(where: { $0.id == source.id }), current.contains(where: { $0.id == target.id }) else {
                 throw ArrangementFailure.changed
             }
-            try await move(source, target, step.placement)
-            try Task.checkCancellation()
-            current = try await read()
-            guard LayoutRules.verified(sourceID: source.id, placement: step.placement, items: current.filter { !ignored.contains($0.id) }),
-                  LayoutRules.ordered(current).map(\.id).filter({ !boundaryIDs.contains($0) && !ignored.contains($0) }) == originalItems else {
+            guard LayoutRules.verified(sourceID: source.id, placement: next.placement, items: current.filter { !ignored.contains($0.id) }),
+                  ArrangementTransaction.preservesSurvivingOrder(before: beforeMove, after: current, excluding: boundaryIDs.union(ignored)) else {
                 throw ArrangementFailure.incomplete
             }
         }
+        _ = try participants(current)
         try CollectionTransition.validateNative(groups: groups, actual: current)
         return current
     }

@@ -36,6 +36,12 @@ private struct CollectionRegion {
 }
 
 enum CollectionTransition {
+    static func needsResize(groups: MenuGroups, collapsed: Bool, actual: [MenuItem], boundaryID: String, length: CGFloat) -> Bool {
+        let members = Set(boundaryID == MenuGroups.alwaysDividerID ? groups.alwaysHidden : groups.hidden)
+        let hidden = collapsed && actual.contains { members.contains($0.id) }
+        return (length > 1) != hidden
+    }
+
     static func systemExemptions(_ actual: [MenuItem]) -> Set<String> {
         Set(actual.filter { !$0.canHide && SystemComponentPolicy.identity(for: $0) != nil }.map(\.id))
     }
@@ -141,8 +147,7 @@ enum CollectionTransition {
         guard width.isFinite, width > 0 else { throw ArrangementFailure.changed }
         let beforeIDs = LayoutRules.ordered(actual).map(\.id)
         var exempt = systemExemptions(actual)
-        let required = hidden.union([boundaryID, MenuGroups.toggleID]).union(
-            Set(groups.alwaysHidden + [MenuGroups.alwaysDividerID]).intersection(actual.map(\.id)))
+        let required = Set([boundaryID, MenuGroups.toggleID]).union(MenuGroups.controlIDs.intersection(actual.map(\.id)))
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(900))
         var diagnostic = ""
         repeat {
@@ -153,7 +158,13 @@ enum CollectionTransition {
             guard present.count == ids.count, required.isSubset(of: present) else { throw ArrangementFailure.changed }
             // The divider is the boundary; the button is only a freely placed control.
             // Unknown right-side items do not turn a native toggle into a global repair.
-            if shouldHide { try validateNative(groups: groups, actual: current) }
+            if shouldHide {
+                let known = Set(groups.visible + groups.hidden + groups.alwaysHidden).union(MenuGroups.controlIDs).union(exempt)
+                guard let boundary = ids.firstIndex(of: boundaryID), Set(ids[..<boundary]).isSubset(of: known) else {
+                    throw ArrangementFailure.observation
+                }
+                try validateNative(groups: groups, actual: current)
+            }
             let retained = Set(beforeIDs).intersection(present).subtracting(exempt)
             let sameOrder = ids.filter { retained.contains($0) } == beforeIDs.filter { retained.contains($0) }
             // macOS owns non-hideable status indicators. Do not move them as
@@ -166,7 +177,8 @@ enum CollectionTransition {
             }
             let sized = current.first(where: { $0.id == boundaryID }).map({ abs($0.frame.width - width) <= 0.5 }) == true
             let geometry = CollectionBoundaryGeometry.matches(current, before: actual, width: width, ignoringIDs: exempt, boundaryID: boundaryID)
-            let separate = NativeLayoutAcknowledgement.hasNonoverlappingFrames(current.filter { required.contains($0.id) })
+            let protected = required.union(hidden).union(groups.alwaysHidden)
+            let separate = NativeLayoutAcknowledgement.hasNonoverlappingFrames(current.filter { protected.contains($0.id) })
             diagnostic = "order=\(sameOrder) protected=\(exemptionsSafe) width=\(sized) geometry=\(geometry) separate=\(separate) " +
                 current.map { "\($0.id):\($0.frame.minX):\($0.frame.width):\($0.window?.isOnScreen == true)" }.joined(separator: ",")
             if sameOrder && exemptionsSafe && sized && geometry && separate {
@@ -181,7 +193,8 @@ enum CollectionTransition {
 }
 
 /// Refresh known identities from native windows without querying every app's AX
-/// tree on each click. Any unknown/missing window falls back to full discovery.
+/// tree on each click. Unknown windows need discovery; vanished windows are
+/// absent from the live snapshot. Transactions protect their own source/target.
 enum CollectionSnapshot {
     /// Menu backgrounds and unbound, offscreen Control Center placeholders are
     /// not extras. Keep every known window (including anonymous collected icons)
@@ -195,22 +208,15 @@ enum CollectionSnapshot {
         }
     }
 
-    static func resolve(items: [MenuItem], windows: [ItemWindow], ignoringChangesRightOf edge: CGFloat? = nil,
-                        allowingMissing optionalIDs: Set<String> = []) -> [MenuItem]? {
+    static func resolve(items: [MenuItem], windows: [ItemWindow]) -> [MenuItem]? {
         let known = Set(items.compactMap { $0.window?.id })
         guard known.count == items.count,
               Set(windows.map(\.id)).count == windows.count else { return nil }
-        guard windows.allSatisfy({ window in
-            known.contains(window.id) || edge.map { window.frame.minX >= $0 } == true
-        }) else { return nil }
+        guard windows.allSatisfy({ known.contains($0.id) }) else { return nil }
         var result: [MenuItem] = []
         for item in items {
             guard let old = item.window else { return nil }
-            guard let window = windows.first(where: { $0.id == old.id }) else {
-                if optionalIDs.contains(item.id) { continue }
-                if let edge, old.frame.minX >= edge { continue }
-                return nil
-            }
+            guard let window = windows.first(where: { $0.id == old.id }) else { continue }
             guard window.ownerPID == old.ownerPID, window.ownerBundleID == old.ownerBundleID,
                   abs(window.frame.midY - old.frame.midY) < 4 else { return nil }
             var refreshed = item

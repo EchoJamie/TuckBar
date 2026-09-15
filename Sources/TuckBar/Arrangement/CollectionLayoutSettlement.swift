@@ -38,10 +38,14 @@ enum CollectionBoundaryGeometry {
         let translation = anchor.frame.minX - oldAnchor.frame.minX
         let delta = initial[dividerIndex].frame.width - width
         let present = Set(current.map(\.id))
+        let latest = LayoutRules.ordered(current)
         let anchorIndex = initial.firstIndex { $0.id == MenuGroups.toggleID }!
-        // A disappearing optional status item releases space to everything on
-        // its left, independently of a width change or whole-bar translation.
+        let currentAnchorIndex = latest.firstIndex { $0.id == MenuGroups.toggleID }!
+        let originalIDs = Set(initial.map(\.id))
+        // Normal appearance/disappearance changes occupied slots, independently
+        // of boundary resizing. Retained members must still match their geometry.
         let removed = initial.indices.filter { !present.contains(initial[$0].id) && $0 < anchorIndex && !ignoringIDs.contains(initial[$0].id) }
+        let added = latest.indices.filter { !originalIDs.contains(latest[$0].id) && $0 < currentAnchorIndex && !ignoringIDs.contains(latest[$0].id) }
         func spaceOnRight(of item: MenuItem, in items: [MenuItem]) -> CGFloat {
             items.filter { ignoringIDs.contains($0.id) && $0.frame.minX >= item.frame.maxX - 0.5 }
                 .reduce(0) { $0 + $1.frame.width }
@@ -56,8 +60,11 @@ enum CollectionBoundaryGeometry {
             let released = removed.filter { $0 > index }.reduce(CGFloat.zero) {
                 $0 + initial[$1 + 1].frame.minX - initial[$1].frame.minX
             }
+            let occupied = added.filter { latest[$0].frame.minX >= item.frame.maxX - 0.5 }.reduce(CGFloat.zero) {
+                $0 + latest[$1 + 1].frame.minX - latest[$1].frame.minX
+            }
             let systemSpaceChange = spaceOnRight(of: old, in: initial) - spaceOnRight(of: item, in: current) - anchorSpaceChange
-            var expected = old.frame.offsetBy(dx: translation + released + systemSpaceChange + (index <= dividerIndex ? delta : 0), dy: 0)
+            var expected = old.frame.offsetBy(dx: translation + released - occupied + systemSpaceChange + (index <= dividerIndex ? delta : 0), dy: 0)
             if index == dividerIndex { expected.size.width = width }
             return abs(item.frame.minX - expected.minX) <= 0.5 && abs(item.frame.minY - expected.minY) <= 0.5 &&
                 abs(item.frame.width - expected.width) <= 0.5 && abs(item.frame.height - expected.height) <= 0.5

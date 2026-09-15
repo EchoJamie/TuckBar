@@ -6,13 +6,14 @@ struct ArrangementStep {
 }
 
 enum ArrangementFailure: LocalizedError {
-    case changed, layout, fixed, incomplete
+    case changed, layout, fixed, incomplete, observation
     var errorDescription: String? {
         switch self {
         case .changed: return "整理期间图标已变化，本次调整已停止，请刷新后重试。"
         case .layout: return "图标分组与菜单栏实际位置不一致。"
         case .fixed: return "目标排列需要移动 macOS 固定组件，本次调整已停止。"
         case .incomplete: return "系统未完成收纳区域调整，已停止并保留实际位置。"
+        case .observation: return "菜单栏图标尚未完整读取，正在等待下次核对。"
         }
     }
 }
@@ -25,11 +26,33 @@ enum ArrangementTransaction {
                                    move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
         var current = actual
         for step in groups.visibleArrivals(in: actual) {
-            let ids = LayoutRules.ordered(current).map(\.id)
-            guard let expected = inserting(step.sourceID, at: step.placement, into: ids) else { throw ArrangementFailure.changed }
-            current = try await applySingle(expected: expected, first: step, actual: current, read: read, move: move)
+            try Task.checkCancellation()
+            current = try await read()
+            // An arrival which disappears before pickup needs no placement.
+            guard groups.visibleArrivals(in: current).contains(where: { $0.sourceID == step.sourceID }) else { continue }
+            guard let source = current.first(where: { $0.id == step.sourceID }), source.canMove,
+                  let target = current.first(where: { $0.id == step.placement.targetID }) else { throw ArrangementFailure.changed }
+            let before = current
+            try await move(source, target, step.placement)
+            try Task.checkCancellation()
+            current = try await read()
+            guard current.contains(where: { $0.id == source.id }), current.contains(where: { $0.id == target.id }) else {
+                throw ArrangementFailure.changed
+            }
+            guard LayoutRules.verified(sourceID: source.id, placement: step.placement, items: current),
+                  preservesSurvivingOrder(before: before, after: current, excluding: [source.id]) else {
+                throw ArrangementFailure.incomplete
+            }
         }
         return current
+    }
+
+    /// Appearance/disappearance does not reorder surviving neighbours.
+    static func preservesSurvivingOrder(before: [MenuItem], after: [MenuItem], excluding: Set<String>) -> Bool {
+        let old = LayoutRules.ordered(before).map(\.id), new = LayoutRules.ordered(after).map(\.id)
+        guard Set(old).count == old.count, Set(new).count == new.count else { return false }
+        let retained = Set(old).intersection(new).subtracting(excluding)
+        return old.filter { retained.contains($0) } == new.filter { retained.contains($0) }
     }
 
     /// An editor drop owns one source. If the rest of the layout needs repair,
@@ -76,13 +99,22 @@ enum ArrangementTransaction {
                            read: () async throws -> [MenuItem],
                            move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
         let initial = try await read()
+        let present = Set(initial.map(\.id))
+        guard Set(expected).intersection(MenuGroups.controlIDs).isSubset(of: present) else { throw ArrangementFailure.changed }
+        if let first {
+            guard present.contains(first.sourceID), present.contains(first.placement.targetID) else { throw ArrangementFailure.changed }
+        }
+        let expected = expected.filter { present.contains($0) }
+        let ordered = LayoutRules.ordered(initial).map(\.id)
+        guard let anchor = ordered.firstIndex(of: MenuGroups.toggleID) else { throw ArrangementFailure.changed }
+        guard Set(ordered[...anchor]).isSubset(of: Set(expected)) else { throw ArrangementFailure.observation }
         let scope = try localScope(expected: expected, actual: initial, first: first)
         var latest = initial
-        _ = try await apply(expected: expected.filter { scope.contains($0) }, first: first, read: {
+        _ = try await apply(expected: expected.filter { scope.contains($0) }, first: first, allowingRemovedItems: true, read: {
             latest = try await read()
             let ids = LayoutRules.ordered(latest).map(\.id)
-            guard Set(ids).count == ids.count, let anchor = ids.firstIndex(of: MenuGroups.toggleID),
-                  Set(ids[...anchor]).isSubset(of: scope) else { throw ArrangementFailure.changed }
+            guard Set(ids).count == ids.count, let anchor = ids.firstIndex(of: MenuGroups.toggleID) else { throw ArrangementFailure.changed }
+            guard Set(ids[...anchor]).isSubset(of: scope) else { throw ArrangementFailure.observation }
             return latest.filter { scope.contains($0.id) }
         }, move: move)
         return latest
@@ -129,15 +161,21 @@ enum ArrangementTransaction {
     }
 
     @MainActor
-    static func apply(expected: [String], first: ArrangementStep? = nil,
+    static func apply(expected: [String], first: ArrangementStep? = nil, allowingRemovedItems: Bool = false,
                       read: () async throws -> [MenuItem],
                       move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
         var actual = try await read()
+        var expected = expected
         var preferred = first
         var unchanged = 0
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         for _ in 0 ..< min(48, max(2, expected.count * 2)) {
             try Task.checkCancellation()
+            if allowingRemovedItems {
+                let present = Set(actual.map(\.id))
+                guard Set(expected).intersection(MenuGroups.controlIDs).isSubset(of: present) else { throw ArrangementFailure.changed }
+                expected.removeAll { !present.contains($0) }
+            }
             guard let repair = try nextStep(expected: expected, actual: actual) else { return actual }
             guard ContinuousClock.now < deadline else { throw ArrangementFailure.incomplete }
             let step = preferred ?? repair
@@ -146,6 +184,9 @@ enum ArrangementTransaction {
                   let target = actual.first(where: { $0.id == step.placement.targetID }) else { throw ArrangementFailure.changed }
             try await move(source, target, step.placement)
             let after = try await read()
+            guard after.contains(where: { $0.id == source.id }), after.contains(where: { $0.id == target.id }) else {
+                throw ArrangementFailure.changed
+            }
             unchanged = LayoutRules.ordered(actual).map(\.id) == LayoutRules.ordered(after).map(\.id) ? unchanged + 1 : 0
             actual = after
             if unchanged >= 2 { throw ArrangementFailure.incomplete }
