@@ -30,7 +30,9 @@ struct LiveMenuBarView: View {
                     Button("恢复收纳区域") { model.retryArrangement() }.disabled(model.isMoving)
                 }
             }
-            if let error = model.previewError { Text(error).font(.caption).foregroundStyle(.secondary) }
+            if let note = model.previewError ?? model.preview?.cacheDescription {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
         }.padding(14).background(.background, in: RoundedRectangle(cornerRadius: 14))
     }
     private func description(_ section: MenuSection) -> String {

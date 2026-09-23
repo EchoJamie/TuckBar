@@ -4,13 +4,21 @@ import ApplicationServices
 struct ScanResult: Sendable {
     let items: [MenuItem]
     let timedOutPIDs: Set<pid_t>
+    var windows: [ItemWindow] = []
 
     func isComplete(known: [MenuItem]) -> Bool {
-        // A stalled app without menu items must not block menu bar management.
-        let participants = Set((known + items).flatMap { item in
-            [item.pid] + [item.window?.ownerPID].compactMap { $0 }
-        })
-        return timedOutPIDs.isDisjoint(with: participants)
+        unavailableItems(known: known).isEmpty
+    }
+
+    func unavailableItems(known: [MenuItem]) -> [MenuItem] {
+        (known + items).filter { item in
+            guard timedOutPIDs.contains(item.pid) || item.window.map({ timedOutPIDs.contains($0.ownerPID) }) == true else { return false }
+            guard let previous = item.window else { return true }
+            let matches = windows.filter { $0.id == previous.id }
+            guard matches.count == 1, let current = matches.first,
+                  current.hasSameIdentity(as: previous) else { return true }
+            return !items.contains { $0.id == item.id && $0.window?.hasSameIdentity(as: current) == true }
+        }
     }
 }
 
@@ -37,6 +45,7 @@ final class AccessibilityReader: @unchecked Sendable {
                     let bar = unsafeBitCast(rawBar, to: AXUIElement.self)
                     guard let children = Self.attribute(bar, kAXChildrenAttribute, timedOut: &incomplete) as? [AXUIElement] else { continue }
                     for child in children {
+                        if incomplete { break }
                         guard let frame = Self.frame(child, timedOut: &incomplete), frame.height > 0, frame.width > 0 else { continue }
                         let identifier = Self.attribute(child, kAXIdentifierAttribute, timedOut: &incomplete) as? String
                         let label = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
@@ -51,7 +60,7 @@ final class AccessibilityReader: @unchecked Sendable {
                         items.append(item)
                     }
                 }
-                continuation.resume(returning: ScanResult(items: MenuItemDiscovery.merge(items, windows: windows), timedOutPIDs: timedOut))
+                continuation.resume(returning: ScanResult(items: MenuItemDiscovery.merge(items, windows: windows), timedOutPIDs: timedOut, windows: windows))
             }
         }
     }

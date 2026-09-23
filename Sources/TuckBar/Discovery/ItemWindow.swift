@@ -22,6 +22,11 @@ struct ItemWindow: Sendable, Equatable {
             (frame.width < 4096 || isTuckBarControl)
     }
 
+    func hasSameIdentity(as other: ItemWindow) -> Bool {
+        id == other.id && ownerPID == other.ownerPID && ownerBundleID == other.ownerBundleID &&
+            title == other.title && abs(frame.midY - other.frame.midY) < 4
+    }
+
     static func readMenuBar() -> [ItemWindow] {
         let windows = readAll()
         guard let active = NativeMenuWindows.activeIDs() else { return windows }

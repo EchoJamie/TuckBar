@@ -60,8 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !model.isMoving else { return false }
-        // Finish restoring the collection before hiding the window changes focus.
-        model.endEditing(onCollapsed: { [weak self] in self?.hideEditor() })
+        model.endEditing()
+        hideEditor()
         return false
     }
     func applicationDidBecomeActive(_ notification: Notification) {

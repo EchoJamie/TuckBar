@@ -18,6 +18,9 @@ struct SpacingView: View {
                     .padding(3).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
                     Text(model.refreshing ? "正在重新打开应用，画面暂时保留；完成后重新读取。" : "保持实际图标、原始大小和当前间距，应用后刷新真实结果。")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let note = app.previewError ?? preview.cacheDescription {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text(app.previewError ?? (app.isMoving ? "正在重新加载菜单栏，完成后更新预览。" : "正在读取当前菜单栏…"))
                         .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)

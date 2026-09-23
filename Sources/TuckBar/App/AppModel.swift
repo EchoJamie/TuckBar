@@ -57,7 +57,6 @@ final class AppModel: ObservableObject {
     private var generation = 0
     private var moveTask: Task<Void, Never>?
     private var toggleTarget: Bool?
-    private var collapseCompletion: (() -> Void)?
     private var editorToggle: MenuItem?
     private var collectionRecovery = CollectionRecovery()
     private var iconCache: [String: (windowID: CGWindowID?, image: NSImage)] = [:]
@@ -159,7 +158,6 @@ final class AppModel: ObservableObject {
         generation += 1
         moveTask?.cancel()
         toggleTarget = nil
-        collapseCompletion = nil
         bar.disable()
         editorToggle = nil
         enabled = false
@@ -185,7 +183,6 @@ final class AppModel: ObservableObject {
     }
 
     func beginEditing() {
-        collapseCompletion = nil
         if !editing {
             restoreCollapsed = desiredCollapsed
             if settingsPage == .spacing { spacing.reload() }
@@ -195,26 +192,15 @@ final class AppModel: ObservableObject {
         Task { await refresh() }
     }
 
-    @discardableResult
-    func endEditing(collapse: Bool = false, onCollapsed: (() -> Void)? = nil) -> Bool {
-        guard !enabled || groups != nil else {
-            report("正在读取图标分组，请稍后再收起。", error: true)
-            return false
-        }
+    func endEditing(collapse: Bool = false) {
         editing = false
-        collapseCompletion = onCollapsed
         pausePreview()
         draggedID = nil
         editorDrag = nil
         if enabled {
             setCollapsed(restoreCollapsed || collapse || collapsed)
-        } else {
-            let completion = collapseCompletion
-            collapseCompletion = nil
-            completion?()
         }
         lastExpanded = Date()
-        return true
     }
 
     func toggle() {
@@ -238,7 +224,6 @@ final class AppModel: ObservableObject {
         _ = bar.controls(in: ItemWindow.readMenuBar())
         let hideAlways = !editing || value
         if !layoutPending && value == collapsed && hideAlways == alwaysCollapsed {
-            let completion = collapseCompletion; collapseCompletion = nil; completion?()
             return
         }
         guard groups != nil else {
@@ -293,10 +278,8 @@ final class AppModel: ObservableObject {
                     if toggleTarget == target { break }
                 }
                 report(layoutPending ? "原分组已保留，部分图标实际位置不一致，可主动整理。" : collapsed ? "收纳组已收起。" : "收纳组已在顶部菜单栏展开。", error: layoutPending)
-                let completion = collapseCompletion; collapseCompletion = nil; completion?()
             } catch {
                 toggleLog.notice("toggle failed: \(error.localizedDescription, privacy: .public)")
-                collapseCompletion = nil
                 guard version == generation, enabled else { return }
                 layoutPending = true
                 collectionRecovery.markAttempted()
@@ -354,7 +337,7 @@ final class AppModel: ObservableObject {
                 }
             }
             do {
-                let actual = try await readArrangement(version: version)
+                let actual = try await readCollectionArrangement(version: version)
                 guard let divider = actual.first(where: { $0.id == MenuGroups.dividerID }),
                       let toggle = actual.first(where: { $0.id == MenuGroups.toggleID }) else { throw ArrangementFailure.changed }
                 let native = groups.includingNewItems(actual, divider: divider, toggle: toggle,
@@ -377,11 +360,6 @@ final class AppModel: ObservableObject {
             } catch {
                 guard version == generation, enabled else { return }
                 layoutPending = true
-                if !Task.isCancelled, case ArrangementFailure.observation = error {
-                    collectionRecovery = CollectionRecovery()
-                    report(error.localizedDescription)
-                    return
-                }
                 report(Task.isCancelled ? "恢复已取消，菜单栏保持展开，可手动重试。" : "\(error.localizedDescription) 菜单栏保持展开，请手动重试恢复。", error: true)
             }
         }
@@ -464,10 +442,7 @@ final class AppModel: ObservableObject {
         generation += 1
         // Pausing capture must not erase the last useful foreground preview.
         // Keep it visibly identified as cached until the next active refresh.
-        if var snapshot = preview {
-            snapshot.cachedIDs.formUnion((snapshot.items + snapshot.controls).map(\.id))
-            preview = snapshot
-        }
+        preview?.markCached()
     }
 
     private func descriptors() -> [AppDescriptor] {
@@ -479,7 +454,8 @@ final class AppModel: ObservableObject {
     private func scan() async -> ScanResult {
         let known = items
         let result = await reader.scan(apps: descriptors())
-        return ScanResult(items: MenuItemDiscovery.preservingIdentities(result.items, known: known), timedOutPIDs: result.timedOutPIDs)
+        return ScanResult(items: MenuItemDiscovery.preservingIdentities(result.items, known: known, windows: result.windows),
+                          timedOutPIDs: result.timedOutPIDs, windows: result.windows)
     }
 
     private func onCurrentBar(_ all: [MenuItem]) -> [MenuItem] {
@@ -494,76 +470,84 @@ final class AppModel: ObservableObject {
 
     func refresh() async {
         guard trusted, screenCaptureTrusted, enabled, editing, NSApp.isActive,
-              settingsPage.needsPreview, !collapsed, !isRefreshing, !isMoving, draggedID == nil else { return }
+              settingsPage.needsPreview, !isRefreshing, !isMoving, draggedID == nil else { return }
         isRefreshing = true
         let version = generation
         defer { isRefreshing = false }
-        let result = await scan()
-        guard version == generation, enabled, editing, !collapsed, draggedID == nil else { return }
-        guard result.isComplete(known: items) else { collectionRecovery.invalidateObservation(); return }
-        spacingUnresolved = SpacingReloader.unresolvedNames(for: result.items)
-        let candidate = onCurrentBar(result.items)
-        guard let divider = bar.divider, let toggle = bar.toggle,
-              let display = bar.display, let displayID = bar.displayID else {
-            preview = nil
-            previewError = PreviewFailure.unavailable.localizedDescription
-            return
-        }
-        // Use the same complete control snapshot for capture and validation.
-        let captureControls = [divider, toggle] + [bar.alwaysDivider].compactMap { $0 }
-        guard let geometry = PreviewGeometry.make(items: candidate, controls: captureControls, display: display, notch: bar.notch) else {
-            preview = nil
-            previewError = PreviewFailure.unavailable.localizedDescription
-            return
-        }
         let stillCurrent = { self.generation == version && self.enabled && self.editing && NSApp.isActive &&
-            self.settingsPage.needsPreview && !self.collapsed && self.draggedID == nil && !self.isMoving }
-        var capturedImage: NSImage?
-        var captureProblem: String?
+            self.settingsPage.needsPreview && self.draggedID == nil && !self.isMoving }
         do {
-            let image = try await MenuBarCapture.image(in: geometry.bounds, displayID: displayID)
-            capturedImage = NSImage(cgImage: image, size: geometry.bounds.size)
-        } catch { captureProblem = "部分图像暂时不可用，可悬停识别图标或稍后刷新。" }
-        guard stillCurrent() else { return }
-        let needsWindowImage = candidate.filter { capturedImage == nil || !geometry.visibleIDs.contains($0.id) }
-        let recovered = await MenuBarCapture.recoverIcons(for: needsWindowImage, shouldContinue: stillCurrent)
-        guard stillCurrent() else { return }
-        let after = await scan()
-        guard stillCurrent() else { return }
-        guard after.isComplete(known: items) else { collectionRecovery.invalidateObservation(); return }
-        let current = onCurrentBar(after.items)
-        let controls = [bar.alwaysDivider, bar.divider, bar.toggle].compactMap { $0 }
-        guard bar.displayID == displayID, bar.display == display, CGPreflightScreenCaptureAccess() else {
-            previewError = "菜单栏位置正在变化，正在等待稳定后刷新…"
-            return
-        }
-        let captured = MenuBarPreview(image: capturedImage, geometry: geometry, items: candidate,
-                                      controls: captureControls, displayID: displayID, capturedAt: Date(), itemImages: recovered)
-        var snapshot = MenuBarPreview(image: nil, geometry: geometry, items: current,
-                                      controls: controls, displayID: displayID, capturedAt: Date())
-        let imageItems = current + controls.filter { $0.id == MenuGroups.toggleID }
-        iconCache = iconCache.filter { key, _ in imageItems.contains(where: { $0.id == key }) }
-        for item in imageItems {
-            if let before = (candidate + [toggle]).first(where: { $0.id == item.id }),
-               PreviewGeometry.sameLayout([before], [item]), let image = captured.icon(for: before) {
-                snapshot.itemImages[item.id] = image
-                iconCache[item.id] = (item.window?.id, image)
-            } else if let cached = iconCache[item.id], cached.windowID == item.window?.id {
-                snapshot.itemImages[item.id] = cached.image
-                snapshot.cachedIDs.insert(item.id)
+            let actual = try await readCollectionArrangement(version: version)
+            guard stillCurrent() else { return }
+            let candidate = actual.filter { !MenuGroups.controlIDs.contains($0.id) }
+            let captureControls = actual.filter { MenuGroups.controlIDs.contains($0.id) }
+            guard let divider = captureControls.first(where: { $0.id == MenuGroups.dividerID }),
+                  let toggle = captureControls.first(where: { $0.id == MenuGroups.toggleID }),
+                  let display = bar.display, let displayID = bar.displayID else { throw PreviewFailure.unavailable }
+            // Commit observed data independently of image capture. A failed
+            // screenshot must not block corrected membership or editor actions.
+            _ = adoptCollection(candidate, divider: divider, toggle: toggle, controls: captureControls)
+            spacingUnresolved = SpacingReloader.unresolvedNames(for: candidate)
+            // A collapsed bar pauses images, not an explicit data refresh.
+            guard stillCurrent(), !collapsed else { return }
+            guard let geometry = PreviewGeometry.make(items: candidate, controls: captureControls, display: display, notch: bar.notch) else {
+                throw PreviewFailure.unavailable
             }
+            if preview == nil {
+                preview = MenuBarPreview(image: nil, geometry: geometry, items: candidate,
+                                         controls: captureControls, displayID: displayID, capturedAt: Date())
+            }
+            var capturedImage: NSImage?
+            var captureFailure: Error?
+            do {
+                let image = try await MenuBarCapture.image(in: geometry.bounds, displayID: displayID)
+                capturedImage = NSImage(cgImage: image, size: geometry.bounds.size)
+            } catch { captureFailure = error }
+            guard stillCurrent() else { return }
+            // If the capture service did not answer, do not queue more requests
+            // to it in the same refresh. Existing images remain available.
+            let needsWindowImage = (captureFailure as? PreviewFailure) == .timedOut ? [] :
+                candidate.filter { capturedImage == nil || !geometry.visibleIDs.contains($0.id) }
+            let recovered = await MenuBarCapture.recoverIcons(for: needsWindowImage, shouldContinue: stillCurrent)
+            guard stillCurrent() else { return }
+            let after = try await readCollectionArrangement(version: version, identities: candidate)
+            guard stillCurrent() else { return }
+            let current = after.filter { !MenuGroups.controlIDs.contains($0.id) }
+            let controls = after.filter { MenuGroups.controlIDs.contains($0.id) }
+            guard bar.displayID == displayID, bar.display == display, CGPreflightScreenCaptureAccess() else {
+                throw PreviewFailure.missingDisplay
+            }
+            let captured = MenuBarPreview(image: capturedImage, geometry: geometry, items: candidate,
+                                          controls: captureControls, displayID: displayID, capturedAt: Date(), itemImages: recovered)
+            var snapshot = MenuBarPreview(image: nil, geometry: geometry, items: current,
+                                          controls: controls, displayID: displayID, capturedAt: Date())
+            let imageItems = current + controls.filter { $0.id == MenuGroups.toggleID }
+            iconCache = iconCache.filter { key, _ in imageItems.contains(where: { $0.id == key }) }
+            for item in imageItems {
+                if let before = (candidate + [toggle]).first(where: { $0.id == item.id }),
+                   PreviewGeometry.sameLayout([before], [item]), let image = captured.icon(for: before) {
+                    snapshot.itemImages[item.id] = image
+                    iconCache[item.id] = (item.window?.id, image)
+                } else if let cached = iconCache[item.id], cached.windowID == item.window?.id {
+                    snapshot.itemImages[item.id] = cached.image
+                    snapshot.cachedIDs.insert(item.id)
+                }
+            }
+            if let image = captured.validatedImage(for: current, controls: controls) {
+                snapshot = MenuBarPreview(image: image, geometry: geometry, items: current, controls: controls,
+                                          displayID: displayID, capturedAt: captured.capturedAt,
+                                          itemImages: snapshot.itemImages, cachedIDs: snapshot.cachedIDs)
+            }
+            _ = adoptCollection(current, divider: controls.first { $0.id == MenuGroups.dividerID } ?? divider,
+                                toggle: controls.first { $0.id == MenuGroups.toggleID } ?? toggle, controls: controls)
+            preview = snapshot
+            previewError = captureFailure.map { "预览未更新：\($0.localizedDescription) 图标记录已保留，可继续整理或稍后刷新。" }
+        } catch {
+            guard stillCurrent() else { return }
+            preview?.markCached()
+            previewError = error.localizedDescription
+            collectionRecovery.invalidateObservation()
         }
-        if let image = captured.validatedImage(for: current, controls: controls) {
-            snapshot = MenuBarPreview(image: image, geometry: geometry, items: current, controls: controls,
-                                      displayID: displayID, capturedAt: captured.capturedAt,
-                                      itemImages: snapshot.itemImages, cachedIDs: snapshot.cachedIDs)
-        }
-        _ = collectionRecovery.accept(candidate + captureControls, complete: true,
-            canAccept: !isMoving && draggedID == nil && editorDrag == nil && !bar.isMenuOpen && NSEvent.pressedMouseButtons == 0)
-        guard adoptCollection(current, divider: controls.first { $0.id == MenuGroups.dividerID } ?? divider,
-            toggle: controls.first { $0.id == MenuGroups.toggleID } ?? toggle, controls: controls) else { return }
-        preview = snapshot
-        previewError = captureProblem ?? (snapshot.image == nil ? "菜单栏位置正在变化，请稍后重新读取。" : nil)
     }
 
     // Login startup and the general page need membership, but no screen images.
@@ -723,7 +707,10 @@ final class AppModel: ObservableObject {
         guard !Task.isCancelled, generation == version, enabled,
               AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(), bar.displayID == displayID,
               let divider = bar.divider, let toggle = bar.toggle else { throw ArrangementFailure.changed }
-        guard result.isComplete(known: items) else { throw ArrangementFailure.observation }
+        let unavailable = result.unavailableItems(known: items)
+        guard unavailable.isEmpty else {
+            throw ArrangementFailure.unresponsive(Array(Set(unavailable.map(\.appName))).sorted())
+        }
         return onCurrentBar(result.items) + [bar.alwaysDivider, divider, toggle].compactMap { $0 }
     }
 

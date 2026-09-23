@@ -57,17 +57,26 @@ struct MenuBarPreview {
     var itemImages: [String: NSImage] = [:]
     var cachedIDs: Set<String> = []
 
+    mutating func markCached() {
+        cachedIDs.formUnion((items + controls).map(\.id))
+    }
+
+    var cacheDescription: String? {
+        cachedIDs.isEmpty ? nil : "部分图像为上次读取的缓存，非当前画面；图标记录保留，可继续整理。"
+    }
+
     func validatedImage(for currentItems: [MenuItem], controls currentControls: [MenuItem]) -> NSImage? {
         guard PreviewGeometry.sameLayout(items + controls, currentItems + currentControls) else { return nil }
         return image
     }
 
     func icon(for item: MenuItem) -> NSImage? {
+        guard let capturedItem = (items + controls).first(where: { $0.id == item.id && $0.window?.id == item.window?.id }) else { return nil }
         if let captured = itemImages[item.id] { return captured }
-        let visibleControl = controls.contains(where: { $0.id == item.id }) && geometry.bounds.contains(item.frame)
+        let visibleControl = controls.contains(where: { $0.id == item.id }) && geometry.bounds.contains(capturedItem.frame)
         guard geometry.visibleIDs.contains(item.id) || visibleControl,
               let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let local = geometry.localFrame(item.frame)
+        let local = geometry.localFrame(capturedItem.frame)
         let sx = CGFloat(cg.width) / geometry.bounds.width, sy = CGFloat(cg.height) / geometry.bounds.height
         let rect = CGRect(x: local.minX * sx, y: local.minY * sy, width: local.width * sx, height: local.height * sy).integral
         guard let cropped = cg.cropping(to: rect) else { return nil }
@@ -75,13 +84,14 @@ struct MenuBarPreview {
     }
 }
 
-enum PreviewFailure: LocalizedError {
-    case permission, missingDisplay, unavailable
+enum PreviewFailure: LocalizedError, Equatable {
+    case permission, missingDisplay, unavailable, timedOut
     var errorDescription: String? {
         switch self {
         case .permission: return "请先开启屏幕录制权限，以显示菜单栏的实际图标。"
         case .missingDisplay: return "当前显示器已变化，请重新刷新预览。"
         case .unavailable: return "菜单栏暂时不可见。请退出全屏或显示菜单栏后再刷新。"
+        case .timedOut: return "屏幕捕获服务未及时响应。"
         }
     }
 }
@@ -100,7 +110,9 @@ enum MenuBarCapture {
             } else { missing.append(item) }
         }
         guard !missing.isEmpty, shouldContinue(), CGPreflightScreenCaptureAccess(),
-              let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return result }
+              let content = try? await PreviewRequest<SCShareableContent>.value(start: {
+                  SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false, completionHandler: $0)
+              }) else { return result }
         for item in missing {
             guard shouldContinue(), CGPreflightScreenCaptureAccess() else { return result }
             guard let window = content.windows.first(where: { $0.windowID == item.window?.id }),
@@ -113,9 +125,14 @@ enum MenuBarCapture {
             config.showsCursor = false
             config.capturesAudio = false
             config.ignoreShadowsSingleWindow = true
-            if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config), shouldContinue() {
+            do {
+                let image = try await PreviewRequest<CGImage>.value(start: {
+                    SCScreenshotManager.captureImage(contentFilter: filter, configuration: config, completionHandler: $0)
+                })
+                guard shouldContinue() else { return result }
                 result[item.id] = NSImage(cgImage: image, size: item.frame.size)
-            }
+            } catch PreviewFailure.timedOut { return result }
+            catch { continue }
         }
         return result
     }
@@ -123,9 +140,13 @@ enum MenuBarCapture {
     static func image(in bounds: CGRect, displayID: CGDirectDisplayID) async throws -> CGImage {
         guard CGPreflightScreenCaptureAccess() else { throw PreviewFailure.permission }
         if #available(macOS 15.2, *) {
-            return try await SCScreenshotManager.captureImage(in: bounds)
+            return try await PreviewRequest<CGImage>.value(start: {
+                SCScreenshotManager.captureImage(in: bounds, completionHandler: $0)
+            })
         }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await PreviewRequest<SCShareableContent>.value(start: {
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true, completionHandler: $0)
+        })
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw PreviewFailure.missingDisplay }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         if #available(macOS 14.2, *) { filter.includeMenuBar = true }
@@ -136,7 +157,53 @@ enum MenuBarCapture {
         config.height = max(1, Int((bounds.height * scale).rounded()))
         config.showsCursor = false
         config.capturesAudio = false
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return try await PreviewRequest<CGImage>.value(start: {
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config, completionHandler: $0)
+        })
+    }
+}
+
+/// ScreenCaptureKit callbacks may stop arriving when replayd is unavailable.
+/// Finish the caller once without waiting for an uncancellable SDK task.
+@MainActor
+final class PreviewRequest<Value> {
+    private var continuation: CheckedContinuation<Value, Error>?
+    private var timeoutTask: Task<Void, Never>?
+
+    static func value(timeout: UInt64 = 2_000_000_000,
+                      start: (@escaping @Sendable (Value?, Error?) -> Void) -> Void) async throws -> Value {
+        let request = PreviewRequest<Value>()
+        return try await request.wait(timeout: timeout, start: start)
+    }
+
+    private func wait(timeout: UInt64, start: (@escaping @Sendable (Value?, Error?) -> Void) -> Void) async throws -> Value {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                timeoutTask = Task {
+                    do { try await Task.sleep(nanoseconds: timeout) }
+                    catch { return }
+                    finish(.failure(PreviewFailure.timedOut))
+                }
+                start { value, error in
+                    Task { @MainActor in
+                        if let error { self.finish(.failure(error)) }
+                        else if let value { self.finish(.success(value)) }
+                        else { self.finish(.failure(PreviewFailure.unavailable)) }
+                    }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.finish(.failure(CancellationError())) }
+        }
+    }
+
+    private func finish(_ result: Result<Value, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        timeoutTask?.cancel(); timeoutTask = nil
+        continuation.resume(with: result)
     }
 }
 

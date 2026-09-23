@@ -81,6 +81,23 @@ enum SelfCheck {
               "完全隐藏边界移动时拒绝旧整条预览")
         check(fullPreview.validatedImage(for: [a, item("b", x: 132), c], controls: fullPreview.controls) == nil,
               "实际图标间距变化时拒绝旧整条预览")
+        var cached = fullPreview
+        check(cached.cacheDescription == nil, "新鲜预览不显示缓存提示")
+        cached.markCached()
+        check(cached.cacheDescription != nil && cached.cachedIDs.contains(a.id), "暂停或读取失败后常驻说明旧图来自缓存")
+        cached.itemImages[a.id] = previewImage
+        var replaced = a
+        replaced.window = ItemWindow(id: 901, ownerPID: 1, ownerBundleID: "test.app", title: "new",
+                                     frame: a.frame, layer: 25)
+        check(cached.icon(for: replaced) == nil, "身份对应窗口变化后不能套用旧图缓存")
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 114, pixelsHigh: 24, bitsPerSample: 8,
+                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                      bytesPerRow: 0, bitsPerPixel: 0)!
+        let pixels = NSImage(cgImage: bitmap.cgImage!, size: geometry!.bounds.size)
+        let oldPreview = MenuBarPreview(image: pixels, geometry: geometry!, items: [a, b, c], controls: [control],
+                                        displayID: 1, capturedAt: Date())
+        check(oldPreview.icon(for: item("a", x: 800)) != nil,
+              "真实坐标先更新时按旧图的采集坐标裁切缓存，不裁错图标或丢失入口")
         passed += CollectionTriggersSelfCheck.run()
         passed += await LoginItemSelfCheck.run()
         passed += EditorSelfCheck.run()
@@ -94,6 +111,7 @@ enum SelfCheck {
         passed += await AlwaysHiddenSelfCheck.run()
         passed += await BoundaryRepairSelfCheck.run()
         passed += await MenuMembershipSelfCheck.run()
+        passed += await PreviewRequestSelfCheck.run()
         print("\(passed) checks passed. These checks do not post events or change the menu bar.")
     }
 }

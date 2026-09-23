@@ -140,6 +140,57 @@ enum DiscoverySelfCheck {
             check(mirrored[MenuGroups.toggleID]?.id == 905 && mirrored[MenuGroups.dividerID]?.id == 906,
                   "两屏都显示菜单栏时优先有明确 autosave 名称的原生控件，与 AX 图标所在栏一致")
         }
+        do {
+            let old = ItemWindow(id: 1200, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: "paused.app",
+                                 frame: CGRect(x: 100, y: 0, width: 28, height: 30), layer: 25)
+            let live = ItemWindow(id: 1200, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: "paused.app",
+                                  frame: CGRect(x: 300, y: 0, width: 28, height: 30), layer: 25)
+            let paused = MenuItem(id: "paused-icon", pid: 77, bundleID: "paused.app", appName: "Paused",
+                                  title: "Paused", frame: old.frame, window: old)
+            let current = MenuItemDiscovery.preservingIdentities([], known: [paused], windows: [live])
+            check(current.count == 1 && current[0].id == paused.id && current[0].frame == live.frame,
+                  "暂停应用 AX 缺失时按已验证窗口更新真实位置，保留身份和入口")
+            let observation = ScanResult(items: current, timedOutPIDs: [77], windows: [live])
+            check(observation.isComplete(known: [paused]), "目标应用暂停不使已核实的窗口数据失效")
+            check(ScanResult(items: current, timedOutPIDs: [50], windows: [live]).isComplete(known: [paused]),
+                  "宿主 AX 超时不否定独立核实的 WindowServer 窗口身份")
+            let newcomer = MenuItem(id: "new", pid: 88, bundleID: "new.app", appName: "New", title: "New",
+                                   frame: CGRect(x: 350, y: 0, width: 28, height: 30))
+            let combined = MenuItemDiscovery.preservingIdentities([newcomer], known: [paused], windows: [live])
+            check(Set(combined.map(\.id)) == [paused.id, newcomer.id],
+                  "局部 AX 超时仍接纳其他新图标，不把缺失成员丢掉")
+            check(CollectionSnapshot.resolve(items: [paused], windows: [live])?.first?.frame == live.frame,
+                  "前台刷新、主动恢复复用的窗口快照不依赖源应用响应")
+            let another = MenuItem(id: "second-icon", pid: paused.pid, bundleID: paused.bundleID,
+                                   appName: paused.appName, title: "Second", frame: CGRect(x: 150, y: 0, width: 28, height: 30))
+            let incomplete = ScanResult(items: current, timedOutPIDs: [77], windows: [live])
+            check(!incomplete.isComplete(known: [paused, another]) &&
+                  incomplete.unavailableItems(known: [paused, another]).map(\.id) == [another.id],
+                  "同应用仅一个图标得到核实，不能掩盖另一个未知身份")
+            check(!ScanResult(items: [], timedOutPIDs: [77]).isComplete(known: [paused]),
+                  "暂停且原生窗口也不可确认时，仍明确拒绝依赖该身份的移动")
+            let renamed = ItemWindow(id: 1200, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: "replacement",
+                                     frame: live.frame, layer: 25)
+            check(MenuItemDiscovery.preservingIdentities([], known: [paused], windows: [renamed]).isEmpty &&
+                  CollectionSnapshot.resolve(items: [paused], windows: [renamed]) == nil,
+                  "同窗口号改为另一组件时，快速读取与补全都拒绝旧身份")
+            check(MenuItemDiscovery.preservingIdentities([], known: [paused], windows: [live, live]).isEmpty,
+                  "重复窗口证据不能用于补全暂停应用")
+            let replacement = ItemWindow(id: 1201, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: "paused.app",
+                                         frame: live.frame, layer: 25)
+            var reopened = paused
+            reopened.window = replacement; reopened.frame = replacement.frame
+            let replaced = MenuItemDiscovery.preservingIdentities([reopened], known: [paused], windows: [live, replacement])
+            check(replaced.count == 1 && replaced[0].window?.id == replacement.id,
+                  "重开后新窗口已占用原身份，不把旧窗口补成第二个图标")
+            let replica = ItemWindow(id: 1202, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: paused.bundleID,
+                                     frame: old.frame, layer: 25, isOnScreen: false)
+            let alias = MenuItem(id: "window:1202", pid: 50, bundleID: "", appName: "菜单栏组件", title: replica.title,
+                                 frame: replica.frame, window: replica)
+            let withoutReplica = MenuItemDiscovery.preservingIdentities([alias], known: [paused], windows: [live, replica])
+            check(withoutReplica.map(\.id) == [paused.id],
+                  "补回暂停应用的已核实身份后，继续剔除宿主失效副本，不生成幽灵图标")
+        }
         return passed
     }
 }

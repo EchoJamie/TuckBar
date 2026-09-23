@@ -217,8 +217,7 @@ enum CollectionSnapshot {
         for item in items {
             guard let old = item.window else { return nil }
             guard let window = windows.first(where: { $0.id == old.id }) else { continue }
-            guard window.ownerPID == old.ownerPID, window.ownerBundleID == old.ownerBundleID,
-                  abs(window.frame.midY - old.frame.midY) < 4 else { return nil }
+            guard window.hasSameIdentity(as: old) else { return nil }
             var refreshed = item
             refreshed.window = window; refreshed.frame = window.frame
             result.append(refreshed)

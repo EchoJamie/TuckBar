@@ -3,22 +3,38 @@ import AppKit
 enum MenuItemDiscovery {
     /// AX may briefly disappear during a native drag while the same WindowServer
     /// window is still present. A window-only fallback is not a new menu item.
-    static func preservingIdentities(_ fresh: [MenuItem], known: [MenuItem]) -> [MenuItem] {
+    static func preservingIdentities(_ fresh: [MenuItem], known: [MenuItem], windows: [ItemWindow] = []) -> [MenuItem] {
         let oldByWindow = Dictionary(grouping: known.filter { $0.window != nil }, by: { $0.window!.id })
         let newCounts = Dictionary(grouping: fresh.compactMap { $0.window?.id }, by: { $0 }).mapValues(\.count)
         let oldIDCounts = Dictionary(grouping: known, by: \.id).mapValues(\.count)
-        return fresh.map { item in
+        let restored = fresh.map { item in
             guard let window = item.window, newCounts[window.id] == 1,
                   let matches = oldByWindow[window.id], matches.count == 1,
                   let old = matches.first, oldIDCounts[old.id] == 1, let previous = old.window,
                   !fresh.contains(where: { $0.id == old.id && $0.window?.id != window.id }),
-                  previous.ownerPID == window.ownerPID, previous.ownerBundleID == window.ownerBundleID,
-                  previous.title == window.title, abs(previous.frame.midY - window.frame.midY) < 4,
+                  window.hasSameIdentity(as: previous),
                   item.bundleID.isEmpty || (item.bundleID == old.bundleID && item.pid == old.pid) else { return item }
             var restored = old
             restored.frame = item.frame; restored.window = window
             return restored
         }
+        // A suspended source cannot answer AX, but its verified native window
+        // still supplies current geometry. Never revive a replaced/ambiguous ID.
+        let retained = known.compactMap { old -> MenuItem? in
+            guard let previous = old.window, oldIDCounts[old.id] == 1,
+                  oldByWindow[previous.id]?.count == 1,
+                  !restored.contains(where: { $0.id == old.id || $0.window?.id == previous.id }) else { return nil }
+            let matches = windows.filter { $0.id == previous.id }
+            guard matches.count == 1, let window = matches.first,
+                  window.hasSameIdentity(as: previous) else { return nil }
+            var current = old
+            current.window = window; current.frame = window.frame
+            return current
+        }
+        let current = restored + retained
+        let active = Set(removingInactiveReplicas(windows, items: current).map(\.id))
+        let inactive = Set(windows.map(\.id)).subtracting(active)
+        return LayoutRules.ordered(current.filter { $0.window.map { !inactive.contains($0.id) } ?? true })
     }
 
     /// Control Center retains inactive display replicas after switching screens.
