@@ -35,6 +35,11 @@ enum SystemComponentPolicy {
     static func capabilities(for item: MenuItem, on version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> MenuItemCapabilities {
         guard item.frame.width > 0, item.frame.height > 0 else { return MenuItemCapabilities(canMove: false, canHide: false) }
         guard let identity = identity(for: item) else { return MenuItemCapabilities(canMove: true, canHide: true) }
+        // Live Activities are transient system presentations, not persistent
+        // application status items. Match the component type, not the vendor.
+        if identity.namespace == "com.apple.controlcenter", identity.component.hasSuffix(".liveactivity") {
+            return MenuItemCapabilities(canMove: false, canHide: false)
+        }
         let current = (version.majorVersion, version.minorVersion, version.patchVersion)
         switch (identity.namespace, identity.component) {
         case ("com.apple.controlcenter", "clock"),
@@ -45,6 +50,7 @@ enum SystemComponentPolicy {
         case ("com.apple.systemuiserver", "siri") where current < (26, 0, 0):
             return MenuItemCapabilities(canMove: false, canHide: false)
         case ("com.apple.controlcenter", "audiovideomodule"),
+             ("com.apple.controlcenter", "audiovideo"),
              ("com.apple.controlcenter", "facetime"),
              ("com.apple.screencaptureui", "item-0"):
             return MenuItemCapabilities(canMove: true, canHide: false)

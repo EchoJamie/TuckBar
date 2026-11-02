@@ -5,6 +5,25 @@ import Foundation
 enum CollectionBoundaryRepair {
     static let boundaryIDs: Set<String> = [MenuGroups.alwaysDividerID, MenuGroups.dividerID]
 
+    /// A drop into an empty group needs only that group's boundary. Other
+    /// partition differences belong to the explicit recovery action.
+    @MainActor
+    static func activateEmptySection(groups: MenuGroups, proposed: MenuGroups, sourceID: String, actual: [MenuItem],
+                                     read: () async throws -> [MenuItem],
+                                     move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
+        guard let boundaryID = groups.unusedBoundaryIDs.subtracting(proposed.unusedBoundaryIDs).first else { return actual }
+        let neighbours = Set(groups.visible + (boundaryID == MenuGroups.alwaysDividerID ? groups.hidden : []))
+        guard let boundary = actual.first(where: { $0.id == boundaryID }),
+              let target = LayoutRules.ordered(actual).first(where: {
+                  $0.id != sourceID && neighbours.contains($0.id) && ($0.canHide || $0.id == MenuGroups.toggleID)
+              }) else { throw ArrangementFailure.changed }
+        let placement = Placement.before(target.id)
+        if !LayoutRules.verified(sourceID: boundaryID, placement: placement, items: actual) {
+            try await move(boundary, target, placement)
+        }
+        return try await read()
+    }
+
     static func plan(groups: MenuGroups, actual: [MenuItem]) throws -> [ArrangementStep]? {
         let ignored = CollectionTransition.systemExemptions(actual)
         let ids = LayoutRules.ordered(actual).map(\.id).filter { !ignored.contains($0) }

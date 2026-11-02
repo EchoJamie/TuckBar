@@ -61,9 +61,9 @@ struct SpacingView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("应用并刷新") { app.applySpacing() }
-                        .buttonStyle(.borderedProminent).disabled(!model.canApply || !app.canArrange)
+                        .buttonStyle(.borderedProminent).disabled(!model.canApply || !app.canRefreshSpacing)
                     Button(model.recoveryTitle) { app.applySpacing(restoring: true) }
-                        .disabled(!model.canRestore || !app.canArrange)
+                        .disabled(!model.canRestore || !app.canRefreshSpacing)
                     Spacer()
                     Button("重新读取") { model.reload(); Task { await app.refresh() } }.disabled(app.isMoving)
                 }
@@ -90,7 +90,7 @@ struct SpacingView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Button("仅重试待刷新应用") { app.reopenSpacingApplications(retry: true) }
-                        .disabled(!model.canRetry || !app.canArrange || model.hasDraft)
+                        .disabled(!model.canRetry || !app.canRefreshSpacing || model.hasDraft)
                 }
             }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 12))
         }.onAppear { model.loadIfNeeded() }

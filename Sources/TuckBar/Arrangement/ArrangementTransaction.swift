@@ -8,7 +8,6 @@ struct ArrangementStep {
 
 enum ArrangementFailure: LocalizedError {
     case changed, layout, fixed, incomplete, observation
-    case unresponsive([String])
     var errorDescription: String? {
         switch self {
         case .changed: return "整理期间图标已变化，本次调整已停止，请刷新后重试。"
@@ -16,7 +15,6 @@ enum ArrangementFailure: LocalizedError {
         case .fixed: return "目标排列需要移动 macOS 固定组件，本次调整已停止。"
         case .incomplete: return "系统未完成收纳区域调整，已停止并保留实际位置。"
         case .observation: return "菜单栏图标尚未完整读取，本次操作已停止，请刷新后重试。"
-        case .unresponsive(let names): return "暂时无法核实 \(names.joined(separator: "、")) 的图标，已保留记录；请恢复应用后重试。"
         }
     }
 }
@@ -38,12 +36,16 @@ enum ArrangementTransaction {
         } else { concealedSide = [] }
         let ignored = CollectionTransition.systemExemptions(actual).intersection(concealedSide).union(groups.unusedBoundaryIDs)
             .subtracting([sourceID, placement.targetID])
-        let expected = groups.nativeOrder(available: Set(actual.map(\.id))).filter { !ignored.contains($0) }
-        guard let index = expected.firstIndex(of: sourceID) else { throw ArrangementFailure.changed }
+        let groupOrder = groups.nativeOrder(available: Set(actual.map(\.id))).filter { !ignored.contains($0) }
+        guard let index = groupOrder.firstIndex(of: sourceID) else { throw ArrangementFailure.changed }
         let first: ArrangementStep
-        if index + 1 < expected.count { first = ArrangementStep(sourceID: sourceID, placement: .before(expected[index + 1])) }
-        else if index > 0 { first = ArrangementStep(sourceID: sourceID, placement: .after(expected[index - 1])) }
+        if !MenuGroups.controlIDs.contains(placement.targetID) { first = ArrangementStep(sourceID: sourceID, placement: placement) }
+        else if index + 1 < groupOrder.count { first = ArrangementStep(sourceID: sourceID, placement: .before(groupOrder[index + 1])) }
+        else if index > 0 { first = ArrangementStep(sourceID: sourceID, placement: .after(groupOrder[index - 1])) }
         else { throw ArrangementFailure.changed }
+        guard let expected = inserting(sourceID, at: first.placement, into: ids.filter { !ignored.contains($0) }) else {
+            throw ArrangementFailure.changed
+        }
         return (expected, ignored, first)
     }
 
@@ -62,27 +64,25 @@ enum ArrangementTransaction {
                             read: () async throws -> [MenuItem],
                             move: (MenuItem, MenuItem, Placement) async throws -> Void) async throws -> [MenuItem] {
         try Task.checkCancellation()
-        let scope = try localScope(expected: expected, actual: actual, first: first)
-        let desired = expected.filter { scope.contains($0) }
-        let before = LayoutRules.ordered(actual).map(\.id).filter { scope.contains($0) }
-        Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle").notice(
-            "single decision source=\(first.sourceID, privacy: .public) move=\(before != desired, privacy: .public) before=\(before.joined(separator: ","), privacy: .public) desired=\(desired.joined(separator: ","), privacy: .public)")
-        guard before.filter({ $0 != first.sourceID }) == desired.filter({ $0 != first.sourceID }) else {
-            throw ArrangementFailure.layout
-        }
-        if before != desired {
-            guard let source = actual.first(where: { $0.id == first.sourceID }), source.canMove,
-                  let target = actual.first(where: { $0.id == first.placement.targetID }),
-                  inserting(source.id, at: first.placement, into: before) == desired else { throw ArrangementFailure.changed }
+        guard actual.filter({ $0.id == first.sourceID }).count == 1,
+              actual.filter({ $0.id == first.placement.targetID }).count == 1,
+              let source = actual.first(where: { $0.id == first.sourceID }), source.canMove,
+              let target = actual.first(where: { $0.id == first.placement.targetID }) else { throw ArrangementFailure.changed }
+        let participants = Set(expected)
+        if !LayoutRules.verified(sourceID: source.id, placement: first.placement, items: actual.filter { participants.contains($0.id) }) {
             try await move(source, target, first.placement)
         }
         try Task.checkCancellation()
-        // Return a complete fresh snapshot even for a no-op. The caller may
-        // have excluded an unused separator or fixed indicator from the scope.
         let after = try await read()
-        let ids = LayoutRules.ordered(after).map(\.id)
-        guard Set(ids).count == ids.count, scope.isSubset(of: Set(ids)),
-              ids.filter({ scope.contains($0) }) == desired else { throw ArrangementFailure.incomplete }
+        guard after.filter({ $0.id == source.id }).count == 1, after.filter({ $0.id == target.id }).count == 1,
+              let moved = after.first(where: { $0.id == source.id }),
+              let destination = after.first(where: { $0.id == target.id }),
+              moved.window?.id == source.window?.id, moved.window?.ownerPID == source.window?.ownerPID,
+              destination.window?.id == target.window?.id, destination.window?.ownerPID == target.window?.ownerPID else {
+            throw ArrangementFailure.changed
+        }
+        guard LayoutRules.verified(sourceID: source.id, placement: first.placement, items: after.filter { participants.contains($0.id) }),
+              NativeLayoutAcknowledgement.hasNonoverlappingFrames([moved, destination]) else { throw ArrangementFailure.incomplete }
         return after
     }
 

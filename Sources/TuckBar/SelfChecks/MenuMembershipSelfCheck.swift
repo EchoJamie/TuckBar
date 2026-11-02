@@ -44,9 +44,9 @@ enum MenuMembershipSelfCheck {
                       "新增记录持久保存，原分组和离线记录保留，不生成放置任务")
                 do {
                     try CollectionTransition.validateNative(groups: live, actual: before)
-                    _ = try await CollectionTransition.perform(groups: live, collapsed: true, actual: before,
+                    _ = try await CollectionTimingSelfCheck.resizeFixture(groups: live, collapsed: true, actual: before,
                         read: { snapshot(order) }, resizeBoundary: { hide, _ in widths[d] = hide ? 5010 : 10; return widths[d]! })
-                    let shown = try await CollectionTransition.perform(groups: live, collapsed: false, actual: snapshot(order),
+                    let shown = try await CollectionTimingSelfCheck.resizeFixture(groups: live, collapsed: false, actual: snapshot(order),
                         read: { snapshot(order) }, resizeBoundary: { hide, _ in widths[d] = hide ? 5010 : 10; return widths[d]! })
                     check(LayoutRules.ordered(shown).map(\.id) == order && widths[d] == 10 && widths[a] == (tucked ? 5010 : 10),
                           "新增后只伸缩普通边界即可往返，顺序及完全隐藏状态不变")
@@ -87,14 +87,14 @@ enum MenuMembershipSelfCheck {
             // A problem in the ordinary region must not prevent independently
             // keeping the always-hidden region tucked, or revealing the ordinary one.
             let order = crossed.map(\.id)
-            _ = try await CollectionTransition.perform(groups: existing, collapsed: true, actual: snapshot(order), boundaryID: a,
+            _ = try await CollectionTimingSelfCheck.resizeFixture(groups: existing, collapsed: true, actual: snapshot(order), boundaryID: a,
                 read: { snapshot(order) }, resizeBoundary: { hide, _ in widths[a] = hide ? 5010 : 10; return widths[a]! })
-            _ = try await CollectionTransition.perform(groups: existing, collapsed: false, actual: snapshot(order),
+            _ = try await CollectionTimingSelfCheck.resizeFixture(groups: existing, collapsed: false, actual: snapshot(order),
                 read: { snapshot(order) }, resizeBoundary: { hide, _ in widths[d] = hide ? 5010 : 10; return widths[d]! })
             check(widths[a] == 5010 && widths[d] == 10, "普通分区错位不阻断展开，也不牵连完全隐藏组")
             var writes = 0
             do {
-                _ = try await CollectionTransition.perform(groups: existing, collapsed: true, actual: snapshot(order),
+                _ = try await CollectionTimingSelfCheck.resizeFixture(groups: existing, collapsed: true, actual: snapshot(order),
                     read: { snapshot(order) }, resizeBoundary: { _, _ in writes += 1; return 5010 })
                 check(false, "错位分区不能强行收起")
             } catch ArrangementFailure.layout { check(writes == 0, "会误藏其他成员时拒绝收起，不先修改边界") }

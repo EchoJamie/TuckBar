@@ -319,19 +319,29 @@ enum GroupArrangementSelfCheck {
                 actual: result, read: { items(physical) }, move: { _, _, _ in moves += 1 })
             check(moves == 1, "重复同一落点不发送多余手势")
         } catch { check(false, "单项拖放应成功：\(error)") }
+        // 2026-11-02: unrelated region changes are diagnostic, not a veto
+        // on a completed local drop. These replace global-layout rejection.
         physical = ["a", "b", divider, "music", toggle, "sound", "Clock"]; moves = 0
         do {
-            _ = try await ArrangementTransaction.applySingle(expected: singleExpected, first: first,
-                actual: items(physical), read: { items(physical) }, move: { _, _, _ in
-                    moves += 1; physical = ["a", "music", divider, "b", toggle, "sound", "Clock"]
+            let after = try await ArrangementTransaction.applySingle(expected: singleExpected, first: first,
+                actual: items(physical), read: { items(physical) }, move: { source, _, placement in
+                    moves += 1
+                    physical = ["a", "music", divider, "b", toggle, "sound", "Clock"]
+                    check(source.id == "music" && placement.targetID == divider, "局部整理只发送本次源和目标的手势")
                 })
-            check(false, "邻居被挤出分区不能虚报拖放成功")
-        } catch { check(moves == 1, "单项拖放发现邻居错位时停止，不能悄悄进入循环修复") }
-        do {
+            check(moves == 1 && LayoutRules.verified(sourceID: "music", placement: .before(divider), items: after),
+                  "本次落点已到位时，无关邻居变化不否定操作、不触发修复")
             _ = try await ArrangementTransaction.applySingle(expected: singleExpected, first: first,
                 actual: items(physical), read: { items(physical) }, move: { _, _, _ in moves += 1 })
-            check(false, "旧布局不兼容时不能继续单项拖放")
-        } catch { check(moves == 1, "旧布局需要恢复时，拖放准备阶段即停止且不改分组") }
+            check(moves == 1, "已有其他分区差异时仍可继续整理，重复本次落点无需手势")
+        } catch { check(false, "布局差异不阻断单项整理：\(error)") }
+        do {
+            physical = ["a", "b", divider, "music", toggle, "sound", "Clock"]
+            _ = try await ArrangementTransaction.applySingle(expected: singleExpected, first: first,
+                actual: items(physical), read: { items(physical) }, move: { _, _, _ in moves += 1 })
+            check(false, "没有到达本次落点不能报告移动成功")
+        } catch ArrangementFailure.incomplete { check(true, "保留本次落点结果核对，失败不改写分组") }
+        catch { check(false, "局部未移动错误：\(error)") }
         do {
             let before = items(["a", "b", divider, "music", toggle, "sound", "Clock"])
             let source = before.first { $0.id == "music" }!, target = before.first { $0.id == divider }!

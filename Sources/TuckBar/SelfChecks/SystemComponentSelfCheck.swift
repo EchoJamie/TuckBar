@@ -57,6 +57,13 @@ enum SystemComponentSelfCheck {
               "放开普通系统组件后仍保留录制状态的不可收起规则")
         check(item(bundle: "com.apple.screencaptureui", ax: "Item-0").capabilities == cannotHide,
               "系统截图工具的录制状态按具体组件识别")
+        check(item(native: "com.meituan.imeituan.liveActivity").capabilities == fixed &&
+              item(ax: "com.example.delivery.liveActivity").capabilities == fixed,
+              "实时活动按系统组件类型识别，不作为可持久整理的普通图标")
+        check(item(bundle: "third.party.app", native: "com.example.liveActivity").capabilities == movable,
+              "已确认来源的第三方普通图标不因同名宿主被限制")
+        check(item(native: "com.apple.menuextra.audiovideo").capabilities == cannotHide,
+              "当前系统的录制状态标识保留不可隐藏保护")
         return passed
     }
 }

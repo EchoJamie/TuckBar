@@ -36,75 +36,58 @@ enum CollectionTimingSelfCheck {
             let anchorBefore = snapshot().filter { ["left", t, "right"].contains($0.id) }.map(\.frame)
             for target in [false, true, false, true] {
                 phases = []
-                var reads = 0
-                _ = try await CollectionTransition.perform(groups: groups, collapsed: target, actual: snapshot(),
-                    read: { reads += 1; return snapshot() }, resizeBoundary: resize)
+                let before = snapshot()
+                try CollectionTransition.apply(groups: groups, collapsed: target, actual: before) { value in
+                    _ = resize(value, before)
+                }
                 check(physical == original && closed == target && phases == [target],
-                      "原生方案：连续往返只改边界一次，两态没有跨组搬动")
-                check(reads == 1, "原生方案：首个完整几何回读即可完成，没有固定稳定等待")
+                      "原生切换同步完成一次宽度修改，不等待系统坐标、不搬动成员")
                 check(snapshot().filter { ["left", t, "right"].contains($0.id) }.map(\.frame) == anchorBefore,
-                      "原生方案：左侧常驻、TuckBar 和右侧常驻不随边界伸缩漂移")
+                      "两态保留显示项与 TuckBar 的相对位置")
             }
             physical = ["left", b, "h1", "h2", t, "right"]; closed = false; phases = []
             do {
-                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: snapshot(),
-                    read: { snapshot() }, resizeBoundary: resize)
-                check(false, "不兼容旧布局不能直接加宽")
-            } catch { check(phases.isEmpty && !closed, "旧布局含左侧常驻时拒绝误隐藏，不在点击路径自动重排") }
-            _ = try await CollectionTransition.perform(groups: groups, collapsed: false, actual: snapshot(),
-                read: { snapshot() }, resizeBoundary: resize)
-            check(!closed, "中途失败的布局仍可原生展开，恢复入口不依赖排列完成")
-            physical = ["h1", "h2", b, "left", t, "right"]; closed = true
-            let stale = snapshot()
-            var reads = 0
-            _ = try await CollectionTransition.perform(groups: groups, collapsed: false, actual: stale,
-                read: { reads += 1; return reads == 1 ? stale : snapshot() }, resizeBoundary: resize)
-            check(reads == 2 && !closed, "旧离屏快照不能提前确认展开，等待完整新几何")
-            do {
-                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: snapshot(),
-                    read: { throw CancellationError() }, resizeBoundary: resize)
-                check(false, "取消回读不能报告成功")
-            } catch { check(true, "取消切换向上返回失败，交由调用方揭开边界保留入口") }
-            physical = ["left", b, t, "right"]; closed = false
-            let empty = MenuGroups(visible: ["left", t, "right"], hidden: [])
-            _ = try await CollectionTransition.perform(groups: empty, collapsed: true, actual: snapshot(), read: { snapshot() },
-                resizeBoundary: { value, _ in
-                    check(!value, "空收纳组绝不加宽边界把 L 隐藏"); closed = value; return 24
-                })
-            check(physical == ["left", b, t, "right"], "空收纳切换保留 L 与 T 的原生位置")
-        } catch { check(false, "原生切换阶段回归应成功：\(error)") }
-
-        do {
-            physical = ["h1", "h2", b, "left", t, "right"]; closed = false
-            let indicatorFrame = CGRect(x: snapshot()[0].frame.minX - 42, y: 0, width: 42, height: 24)
-            func withIndicator(displaced: Bool = false) -> [MenuItem] {
-                var native = snapshot()
-                if closed {
-                    for index in native.indices where ["h1", "h2", b].contains(native[index].id) { native[index].frame.origin.x -= 42 }
+                let before = snapshot()
+                try CollectionTransition.apply(groups: groups, collapsed: true, actual: before) { value in
+                    _ = resize(value, before)
                 }
-                let frame = displaced ? indicatorFrame.offsetBy(dx: -1000, dy: 0) :
-                    (closed ? CGRect(x: native.first { $0.id == b }!.frame.maxX, y: 0, width: 42, height: 24) : indicatorFrame)
-                let window = ItemWindow(id: 998, ownerPID: 50, ownerBundleID: "com.apple.controlcenter", title: "AudioVideoModule",
-                                        frame: frame, layer: 25, isOnScreen: !displaced)
-                let item = MenuItem(id: "privacy-indicator", pid: 50, bundleID: "com.apple.controlcenter", appName: "Control Center",
-                                    title: "录制状态", frame: frame, window: window)
-                return native + [item]
-            }
-            let before = withIndicator()
-            _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: before,
-                read: { withIndicator() }, resizeBoundary: { value, _ in closed = value; return value ? 1024 : 24 })
-            check(closed, "系统不可隐藏的录制指示器留在屏幕上时，不要求逐项搬动或恢复分区")
-            closed = false
-            var reads = 0
-            do {
-                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: withIndicator(), read: {
-                    reads += 1
-                    if reads > 1 { throw CancellationError() }
-                    return withIndicator(displaced: true)
-                }, resizeBoundary: { value, _ in closed = value; return value ? 1024 : 24 })
-                check(false, "不可隐藏指示器被挤出屏幕不能确认成功")
-            } catch { check(reads == 2, "系统指示器未留在屏幕上时继续等待回读，不能冒充完成") }
-        } catch { check(false, "系统指示器原生豁免回归：\(error)") }
+                check(false, "已有显示成员位于隐藏范围内时不能误藏")
+            } catch { check(phases.isEmpty && !closed, "误藏保护只拒绝本次收起，不执行宽度修改") }
+            try CollectionTransition.apply(groups: groups, collapsed: false, actual: snapshot()) { closed = $0 }
+            check(!closed, "分区异常仍可立即展开")
+            closed = true
+            try CollectionTransition.apply(groups: nil, collapsed: false, actual: []) { closed = $0 }
+            check(!closed, "分组和图像尚未读到也能展开，恢复入口不依赖扫描")
+            physical = ["left", b, t, "right"]
+            let empty = MenuGroups(visible: ["left", t, "right"], hidden: [])
+            try CollectionTransition.apply(groups: empty, collapsed: true, actual: snapshot()) { closed = $0 }
+            check(!closed, "空收纳边界不误藏现有显示成员")
+
+            // User's 2026-11-02 correction replaces the former global geometry
+            // acknowledgement expectations: dynamic neighbours cannot undo show.
+            physical = ["h1", "h2", b, "left", t, "right"]; closed = true
+            let before = snapshot()
+            try CollectionTransition.apply(groups: groups, collapsed: false, actual: before) { closed = $0 }
+            var observed = snapshot()
+            observed[0].frame = before[0].frame // one stale/offscreen host
+            observed.swapAt(1, 3) // order/identity enumeration changes independently
+            let activity = MenuItem(id: "live", pid: 2, bundleID: "com.apple.controlcenter", appName: "Activity", title: "Activity",
+                frame: CGRect(x: 700, y: 0, width: 141, height: 24), axIdentifier: "com.example.delivery.liveActivity")
+            observed.append(activity)
+            check(!closed && phases.isEmpty, "实时活动、旧坐标及其他项变化均没有撤回展开的通道")
+            let all = observed + [MenuItem(id: MenuGroups.alwaysDividerID, pid: 1, bundleID: "fixture", appName: "a", title: "a",
+                frame: CGRect(x: 0, y: 0, width: 1, height: 24))]
+            check(CollectionRecovery.accepts(all, canAccept: true), "动态布局和重叠仍可提交已识别记录，不要求全栏稳定")
+            physical = [b, "left", t, "right"]; closed = true
+            try CollectionTransition.apply(groups: groups, collapsed: true, actual: snapshot()) { closed = $0 }
+            check(!closed, "最后一个收纳成员退出后释放空边界")
+            physical.insert("h1", at: 0)
+            try CollectionTransition.apply(groups: groups, collapsed: true, actual: snapshot()) { closed = $0 }
+            check(closed, "已知成员返回仍按用户意图恢复宽度")
+            try CollectionTransition.apply(groups: groups, collapsed: false, actual: snapshot()) { closed = $0 }
+            check(!closed, "展开意图不会因成员返回而被覆盖")
+
+        } catch { check(false, "原生宽度切换：\(error)") }
 
         // R03 target planning remains an audit of the requested result, not the
         // implementation of the native trial. Passing it does NOT satisfy R03.
@@ -166,79 +149,19 @@ enum CollectionTimingSelfCheck {
             }
             check(bounded, "R03 需求规划器保留最少移动计算；日常原生切换不调用该规划器")
         } catch { check(false, "移动数量回归：\(error)") }
-        physical = ["h1", "h2", b, "left", t, "right"]
-
-        closed = false
-        let fixed = snapshot()
-        var overlap = fixed
-        overlap[1].frame.origin.x = overlap[0].frame.minX + 8
-        var settlement = CollectionLayoutSettlement()
-        check(!settlement.observe(overlap, at: 0) && !settlement.observe(overlap, at: 1),
-              "即使顺序正确且坐标不再变化，图标仍重叠时也不能进入下一阶段")
-        check(!settlement.observe(fixed, at: 2) && !settlement.observe(fixed, at: 2.02) && settlement.observe(fixed, at: 2.06),
-              "非重叠坐标需连续稳定 50ms，而不是一次回读即完成")
-        var drift = fixed
-        settlement = CollectionLayoutSettlement()
-        _ = settlement.observe(fixed, at: 0)
-        for index in drift.indices { drift[index].frame.origin.x += 0.4 }
-        _ = settlement.observe(drift, at: 0.03)
-        for index in drift.indices { drift[index].frame.origin.x += 0.4 }
-        check(!settlement.observe(drift, at: 0.06), "缓慢累计移动不能用每帧的小误差冒充坐标稳定")
-
-        closed = true
-        let before = snapshot()
-        closed = false
-        let after = snapshot()
-        check(CollectionBoundaryGeometry.matches(after, before: before, width: 24), "展开后的边界及左侧图标必须共同完成宽度对应的位移")
-        var half = before
-        half[physical.firstIndex(of: b)!] = after[physical.firstIndex(of: b)!]
-        check(!CollectionBoundaryGeometry.matches(half, before: before, width: 24),
-              "边界已变窄但图标还停在旧离屏坐标的混合快照不能通过")
-        let shifted = after.map { item -> MenuItem in
-            var item = item; item.frame.origin.x -= 30; return item
-        }
-        check(CollectionBoundaryGeometry.matches(shifted, before: before, width: 24),
-              "右侧系统变化造成整条共同平移时仍以锚点核对边界变化")
-        physical = [b, "indicator", "left", "h1", "h2", t, "right"]
-        closed = false
-        let beforeIndicatorGone = snapshot()
-        closed = true
-        physical.removeAll { $0 == "indicator" }
-        check(CollectionBoundaryGeometry.matches(snapshot(), before: beforeIndicatorGone, width: 1024),
-              "扩大边界时临时常驻项消失，按其释放的实际空间核对左侧位移")
-        do {
-            for removed in ["h1", "left", "right"] {
-                physical = ["h1", "h2", b, "left", t, "right"]; closed = false
-                let before = snapshot()
-                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: before,
-                    read: { physical.removeAll { $0 == removed }; return snapshot() },
-                    resizeBoundary: { hide, _ in closed = hide; return hide ? 1024 : 24 })
-                check(!physical.contains(removed) && closed,
-                      "边界伸缩期间 \(removed) 正常消失，不撤销已完成收起")
-            }
-            physical = ["h1", "h2", b, "left", t, "right"]; closed = false
-            let before = snapshot()
-            _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: before,
-                read: { if !physical.contains("new") { physical.insert("new", at: physical.firstIndex(of: t)!) }; return snapshot() },
-                resizeBoundary: { hide, _ in closed = hide; return hide ? 1024 : 24 })
-            check(closed && physical.contains("new"), "边界伸缩期间显示区新增图标，按真实新增槽位核对位移")
-            physical = [b, "left", t, "right"]
-            check(CollectionTransition.needsResize(groups: groups, collapsed: true, actual: snapshot(), boundaryID: b, length: 5000),
-                  "最后一个收纳成员消失后需缩回空边界")
-            physical.insert("h1", at: 0)
-            check(CollectionTransition.needsResize(groups: groups, collapsed: true, actual: snapshot(), boundaryID: b, length: 1),
-                  "保存的收纳成员返回时，即使收起标志未变也需重新加宽边界")
-            check(!CollectionTransition.needsResize(groups: groups, collapsed: false, actual: snapshot(), boundaryID: b, length: 1),
-                  "用户选择展开时成员返回仍保持展开")
-            physical = ["h1", "h2", b, "left", t, "right"]; closed = false
-            let unknownBefore = snapshot()
-            do {
-                _ = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: unknownBefore,
-                    read: { physical.insert("unknown", at: 0); return snapshot() },
-                    resizeBoundary: { hide, _ in closed = hide; return hide ? 1024 : 24 })
-                check(false, "未知新增项进入隐藏区不能宣布收起成功")
-            } catch ArrangementFailure.observation { check(true, "隐藏区出现未知项时退回观察，不误藏或继续发送手势") }
-        } catch { check(false, "成员增减下的边界伸缩：\(error)") }
         return passed
+    }
+
+    /// The fixture mutates only in-memory width values, then samples its own
+    /// model. Production toggling has no post-write read or acknowledgement.
+    @MainActor
+    static func resizeFixture(groups: MenuGroups, collapsed: Bool, actual: [MenuItem],
+                              boundaryID: String = MenuGroups.dividerID,
+                              read: () async throws -> [MenuItem],
+                              resizeBoundary: (Bool, [MenuItem]) -> CGFloat) async throws -> [MenuItem] {
+        try CollectionTransition.apply(groups: groups, collapsed: collapsed, actual: actual, boundaryID: boundaryID) { hide in
+            _ = resizeBoundary(hide, actual)
+        }
+        return try await read()
     }
 }

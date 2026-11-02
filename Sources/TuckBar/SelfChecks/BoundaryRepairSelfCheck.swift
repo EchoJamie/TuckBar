@@ -19,29 +19,14 @@ enum BoundaryRepairSelfCheck {
         let groups = MenuGroups(visible: ["v", t, "r"], hidden: ["h1", "h2", "h3"])
         var order = ["h1", "h2", a, "h3", d, "v", t, "r"]
         let before = snapshot(order)
-        var recovery = CollectionRecovery()
         let changing = snapshot(["h1", a, "h2", "h3", d, "v", t, "r"])
-        check(!recovery.accept(before, complete: true, canAccept: true), "首次读数不提交分组或触发自动拖动")
-        check(!recovery.accept(changing, complete: true, canAccept: true), "布局仍在变化时不提交状态")
-        check(!recovery.accept(changing, complete: false, canAccept: true), "不完整读取不得作为稳定观察")
-        check(!recovery.accept(changing, complete: true, canAccept: true), "不完整读取打断连续稳定性")
-        check(!recovery.accept(changing, complete: true, canAccept: false), "用户操作期间不采纳新分组")
-        check(!recovery.accept(changing, complete: true, canAccept: true) &&
-              recovery.accept(changing, complete: true, canAccept: true), "用户操作结束后取得两次完整读数才提交")
-        check(recovery.shouldUpdatePresentation(needed: true), "有效分区需要同步时只允许一轮边界宽度更新")
-        check(!recovery.shouldUpdatePresentation(needed: true), "宽度更新失败或取消后不自动重复尝试")
-        check(!recovery.accept(before, complete: true, canAccept: true) &&
-              recovery.accept(before, complete: true, canAccept: true) &&
-              !recovery.shouldUpdatePresentation(needed: true), "宽度失败后仍可接纳正常增减，但不重复切换")
-        check(!recovery.shouldUpdatePresentation(needed: false) && recovery.shouldUpdatePresentation(needed: true),
-              "宽度已匹配后解除失败标志，后续显示状态变化可更新")
-        recovery = CollectionRecovery()
+        check(CollectionRecovery.accepts(before, canAccept: true), "首次有效记录即可更新，无需等待全栏稳定")
+        check(CollectionRecovery.accepts(changing, canAccept: true), "系统位置变化不阻断已识别数据更新")
+        check(!CollectionRecovery.accepts(changing, canAccept: false), "用户实际操作期间不并发改写分组")
+        check(!CollectionRecovery.accepts(before + [before[0]], canAccept: true), "身份冲突不覆盖持久记录")
         var overlapping = before
         overlapping[1].frame.origin.x = overlapping[0].frame.minX + 4
-        check(!recovery.accept(overlapping, complete: true, canAccept: true) &&
-              !recovery.accept(overlapping, complete: true, canAccept: true), "重叠快照重复出现也不能提交分组")
-        check(!recovery.accept(before, complete: true, canAccept: true) &&
-              recovery.accept(before, complete: true, canAccept: true), "重叠结束后需两次有效读数")
+        check(CollectionRecovery.accepts(overlapping, canAccept: true), "动画或系统动态项重叠不再作为全局采纳门槛")
         do {
             try CollectionTransition.validateNative(groups: groups, actual: before)
             // The old assertion mistook an inert empty boundary for a product
@@ -168,6 +153,40 @@ enum BoundaryRepairSelfCheck {
             check(sources == [a] && !physical.contains("h2"),
                   "拾取前普通成员移除后按新布局重算边界，不执行过期步骤")
         } catch { check(false, "边界步骤重新计算：\(error)") }
+        do {
+            // The ordinary group is visibly crossed; activating an empty private
+            // group must not force a repair of that unrelated region.
+            let base = MenuGroups(visible: ["source", "v", t, "r"], hidden: ["h"])
+            let proposed = base.moving("source", to: .before(a), section: .disabled)!
+            var physical = ["v", "h", d, "source", a, t, "r"]
+            var moved: [String] = []
+            let prepared = try await CollectionBoundaryRepair.activateEmptySection(groups: base, proposed: proposed,
+                sourceID: "source", actual: snapshot(physical), read: { snapshot(physical) },
+                move: { source, _, placement in
+                    moved.append(source.id)
+                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                })
+            check(moved == [a] && physical.filter { $0 != a } == ["v", "h", d, "source", t, "r"],
+                  "激活空组只准备本条边界，不要求先恢复普通区错位")
+            let plan = try ArrangementTransaction.singleEdit(groups: proposed, actual: prepared,
+                sourceID: "source", placement: .before(a))
+            let after = try await ArrangementTransaction.applySingle(expected: plan.expected, first: plan.first,
+                actual: prepared.filter { !plan.ignored.contains($0.id) }, read: { snapshot(physical) },
+                move: { source, _, placement in
+                    moved.append(source.id)
+                    physical = ArrangementTransaction.inserting(source.id, at: placement, into: physical)!
+                })
+            check(moved == [a, "source"] && CollectionTransition.contains("source", in: .disabled, groups: proposed, actual: after),
+                  "无关错位仍存在时，空组首个成员按本次落点进入完全隐藏")
+            check((try? CollectionTransition.validateNative(groups: proposed, actual: after)) == nil,
+                  "局部成功不冒充其他分组已恢复")
+            let wrong = snapshot([a, "v", "h", d, "source", t, "r"])
+            check(!CollectionTransition.contains("source", in: .disabled, groups: proposed, actual: wrong),
+                  "跨区源尚未进入目标范围时不能保存为成功")
+            let visible = proposed.moving("source", to: .after(t), section: .visible)!
+            check(CollectionTransition.contains("source", in: .visible, groups: visible, actual: snapshot([a, "v", "h", d, t, "source", "r"])),
+                  "恢复显示只确认本次源位置，不受另一显示成员错位影响")
+        } catch { check(false, "局部空组启用与落点验证：\(error)") }
         let noTimeout = ScanResult(items: before, timedOutPIDs: [])
         check(noTimeout.isComplete(known: before), "完整读取可进入稳定检测")
         check(!ScanResult(items: [], timedOutPIDs: [1]).isComplete(known: before),

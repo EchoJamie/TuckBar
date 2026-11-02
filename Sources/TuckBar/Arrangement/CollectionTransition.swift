@@ -1,5 +1,4 @@
 import AppKit
-import os
 
 /// Only the region ending at TuckBar participates in a toggle. The native order
 /// inside each group is authoritative; unrelated items to the right are excluded.
@@ -36,14 +35,29 @@ private struct CollectionRegion {
 }
 
 enum CollectionTransition {
-    static func needsResize(groups: MenuGroups, collapsed: Bool, actual: [MenuItem], boundaryID: String, length: CGFloat) -> Bool {
-        let members = Set(boundaryID == MenuGroups.alwaysDividerID ? groups.alwaysHidden : groups.hidden)
-        let hidden = collapsed && actual.contains { members.contains($0.id) }
-        return (length > 1) != hidden
-    }
-
     static func systemExemptions(_ actual: [MenuItem]) -> Set<String> {
         Set(actual.filter { !$0.canHide && SystemComponentPolicy.identity(for: $0) != nil }.map(\.id))
+    }
+
+    /// A cross-group drop confirms only its source's new section. Unrelated
+    /// members can remain misplaced without invalidating this edit.
+    static func contains(_ sourceID: String, in section: MenuSection, groups: MenuGroups, actual: [MenuItem]) -> Bool {
+        guard let source = actual.first(where: { $0.id == sourceID }),
+              let divider = actual.first(where: { $0.id == MenuGroups.dividerID }) else { return false }
+        let always = actual.first(where: { $0.id == MenuGroups.alwaysDividerID })
+        let hasAlways = actual.contains { groups.alwaysHidden.contains($0.id) }
+        let hasHidden = actual.contains { groups.hidden.contains($0.id) }
+        switch section {
+        case .visible:
+            return (!hasHidden || source.frame.midX > divider.frame.midX) &&
+                (!hasAlways || always.map { source.frame.midX > $0.frame.midX } == true)
+        case .hidden:
+            return source.frame.midX < divider.frame.midX &&
+                (!hasAlways || always.map { source.frame.midX > $0.frame.midX } == true)
+        case .disabled:
+            return always.map { source.frame.midX < $0.frame.midX } == true &&
+                (!hasHidden || source.frame.midX < divider.frame.midX)
+        }
     }
 
     static func validate(groups: MenuGroups, actual: [MenuItem]) throws {
@@ -131,65 +145,32 @@ enum CollectionTransition {
         }
     }
 
+    /// Set our own boundary immediately. Only a known member of another group
+    /// in the concealed range can prevent hiding; observation never rolls back
+    /// a width change or waits for a predicted global layout.
     @MainActor
-    static func perform(groups: MenuGroups, collapsed: Bool, actual: [MenuItem],
-                        boundaryID: String = MenuGroups.dividerID,
-                        read: () async throws -> [MenuItem],
-                        resizeBoundary: (Bool, [MenuItem]) throws -> CGFloat) async throws -> [MenuItem] {
-        try Task.checkCancellation()
-        let members = boundaryID == MenuGroups.alwaysDividerID ? groups.alwaysHidden : groups.hidden
-        let hidden = Set(members).intersection(actual.map(\.id))
-        let shouldHide = collapsed && !hidden.isEmpty
-        // Revealing (including an empty boundary) cannot conceal another group
-        // and must remain available after a failed or interrupted edit.
-        if shouldHide { try validateNative(groups: groups, actual: actual, boundaryID: boundaryID) }
-        let width = try resizeBoundary(shouldHide, actual)
-        guard width.isFinite, width > 0 else { throw ArrangementFailure.changed }
-        let beforeIDs = LayoutRules.ordered(actual).map(\.id)
-        var exempt = systemExemptions(actual)
-        let required = Set([boundaryID, MenuGroups.toggleID]).union(MenuGroups.controlIDs.intersection(actual.map(\.id)))
-        let deadline = ContinuousClock.now.advanced(by: .milliseconds(900))
-        var diagnostic = ""
-        repeat {
-            try Task.checkCancellation()
-            let current = try await read()
-            exempt.formUnion(systemExemptions(current))
-            let ids = LayoutRules.ordered(current).map(\.id), present = Set(ids)
-            guard present.count == ids.count, required.isSubset(of: present) else { throw ArrangementFailure.changed }
-            // The divider is the boundary; the button is only a freely placed control.
-            // Unknown right-side items do not turn a native toggle into a global repair.
-            if shouldHide {
-                let known = Set(groups.visible + groups.hidden + groups.alwaysHidden).union(MenuGroups.controlIDs).union(exempt)
-                guard let boundary = ids.firstIndex(of: boundaryID), Set(ids[..<boundary]).isSubset(of: known) else {
-                    throw ArrangementFailure.observation
-                }
-                try validateNative(groups: groups, actual: current, boundaryID: boundaryID)
+    @discardableResult
+    static func apply(groups: MenuGroups?, collapsed: Bool, actual: [MenuItem],
+                      boundaryID: String = MenuGroups.dividerID,
+                      resizeBoundary: (Bool) -> Void) throws -> Bool {
+        let members = boundaryID == MenuGroups.alwaysDividerID ? groups?.alwaysHidden : groups?.hidden
+        let hide = collapsed && actual.contains { members?.contains($0.id) == true }
+        if hide, let groups {
+            guard let boundary = actual.first(where: { $0.id == boundaryID }),
+                  let toggle = actual.first(where: { $0.id == MenuGroups.toggleID }) else {
+                throw ArrangementFailure.changed
             }
-            let retained = Set(beforeIDs).intersection(present).subtracting(exempt)
-            let sameOrder = ids.filter { retained.contains($0) } == beforeIDs.filter { retained.contains($0) }
-            // macOS owns non-hideable status indicators. Do not move them as
-            // if they were ordinary visible members. Verify the boundary has
-            // not pushed a previously visible indicator offscreen.
-            let exemptionsSafe = actual.filter { exempt.contains($0.id) }.allSatisfy { old in
-                guard let item = current.first(where: { $0.id == old.id }) else { return true }
-                return item.window?.isOnScreen == true ||
-                    (abs(item.frame.minX - old.frame.minX) <= 0.5 && abs(item.frame.minY - old.frame.minY) <= 0.5)
+            let protected = Set(groups.visible + (boundaryID == MenuGroups.alwaysDividerID ? groups.hidden : []))
+                .subtracting(systemExemptions(actual))
+            guard boundary.frame.midX < toggle.frame.midX,
+                  !actual.contains(where: { protected.contains($0.id) && $0.frame.midX < boundary.frame.midX }) else {
+                throw ArrangementFailure.layout
             }
-            let sized = current.first(where: { $0.id == boundaryID }).map({ abs($0.frame.width - width) <= 0.5 }) == true
-            let geometry = CollectionBoundaryGeometry.matches(current, before: actual, width: width, ignoringIDs: exempt, boundaryID: boundaryID)
-            let protected = required.union(hidden).union(groups.alwaysHidden)
-            let separate = NativeLayoutAcknowledgement.hasNonoverlappingFrames(current.filter { protected.contains($0.id) })
-            diagnostic = "order=\(sameOrder) protected=\(exemptionsSafe) width=\(sized) geometry=\(geometry) separate=\(separate) " +
-                current.map { "\($0.id):\($0.frame.minX):\($0.frame.width):\($0.window?.isOnScreen == true)" }.joined(separator: ",")
-            if sameOrder && exemptionsSafe && sized && geometry && separate {
-                return current
-            }
-            // This is an upper-bounded read-back, not a mandatory settling delay.
-            try await Task.sleep(nanoseconds: 10_000_000)
-        } while ContinuousClock.now < deadline
-        Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle").notice("native acknowledgement timeout: \(diagnostic, privacy: .public)")
-        throw ArrangementFailure.incomplete
+        }
+        resizeBoundary(hide)
+        return hide
     }
+
 }
 
 /// Refresh known identities from native windows without querying every app's AX

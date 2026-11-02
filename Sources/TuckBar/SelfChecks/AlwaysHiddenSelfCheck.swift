@@ -46,17 +46,17 @@ enum AlwaysHiddenSelfCheck {
         do {
             try CollectionTransition.validateNative(groups: groups, actual: initial)
             check(true, "三组边界可验证真实归属")
-            let hidden = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: initial, boundaryID: a,
+            let hidden = try await CollectionTimingSelfCheck.resizeFixture(groups: groups, collapsed: true, actual: initial, boundaryID: a,
                 read: { snapshot() }, resizeBoundary: { flag, _ in widths[a] = flag ? 5010 : 11; return widths[a]! })
             check(hidden.first { $0.id == "p" }!.frame.maxX < 0 && hidden.first { $0.id == "h" }!.frame == initial.first { $0.id == "h" }!.frame,
                   "完全隐藏仅推出自己的成员，普通收纳及显示项位置不变")
-            let tucked = try await CollectionTransition.perform(groups: groups, collapsed: true, actual: hidden,
+            let tucked = try await CollectionTimingSelfCheck.resizeFixture(groups: groups, collapsed: true, actual: hidden,
                 read: { snapshot() }, resizeBoundary: { flag, _ in widths[d] = flag ? 5010 : 11; return widths[d]! })
-            let shown = try await CollectionTransition.perform(groups: groups, collapsed: false, actual: tucked,
+            let shown = try await CollectionTimingSelfCheck.resizeFixture(groups: groups, collapsed: false, actual: tucked,
                 read: { snapshot() }, resizeBoundary: { flag, _ in widths[d] = flag ? 5010 : 11; return widths[d]! })
             check(widths[a] == 5010 && shown.first { $0.id == "q" }!.frame.maxX < 0 && shown.first { $0.id == "h" }!.frame.minX > 0,
                   "普通收纳往返只改变原边界，完全隐藏仍在屏幕外")
-            let editor = try await CollectionTransition.perform(groups: groups, collapsed: false, actual: shown, boundaryID: a,
+            let editor = try await CollectionTimingSelfCheck.resizeFixture(groups: groups, collapsed: false, actual: shown, boundaryID: a,
                 read: { snapshot() }, resizeBoundary: { flag, _ in widths[a] = flag ? 5010 : 11; return widths[a]! })
             check(PreviewGeometry.sameLayout(editor, initial), "整理时展开完全隐藏，恢复原位置供预览和拖放")
         } catch { check(false, "独立边界往返：\(error)") }
@@ -72,7 +72,7 @@ enum AlwaysHiddenSelfCheck {
         do {
             let initial = snapshot([a, "h", d, "v", t, "r"])
             var widened = false
-            _ = try await CollectionTransition.perform(groups: empty, collapsed: true, actual: initial, boundaryID: a,
+            _ = try await CollectionTimingSelfCheck.resizeFixture(groups: empty, collapsed: true, actual: initial, boundaryID: a,
                 read: { initial }, resizeBoundary: { flag, _ in widened = flag; return 11 })
             check(!widened, "空完全隐藏组不扩大边界")
         } catch { check(false, "空组边界：\(error)") }
@@ -89,14 +89,14 @@ enum AlwaysHiddenSelfCheck {
             var current = arrival
             var changes: [String] = []
             for _ in 0..<3 {
-                let tucked = try await CollectionTransition.perform(groups: live, collapsed: true, actual: current,
+                let tucked = try await CollectionTimingSelfCheck.resizeFixture(groups: live, collapsed: true, actual: current,
                     read: { snapshot(arrivalOrder) }, resizeBoundary: { hide, _ in
                         changes.append(d); widths[d] = hide ? 5010 : 11; return widths[d]!
                     })
                 check(tucked.first { $0.id == "returning" }!.frame.maxX < 0 &&
                       tucked.first { $0.id == "v" }!.frame == arrival.first { $0.id == "v" }!.frame,
                       "空完全隐藏边界左侧的回归成员正常收起且显示项不动")
-                current = try await CollectionTransition.perform(groups: live, collapsed: false, actual: tucked,
+                current = try await CollectionTimingSelfCheck.resizeFixture(groups: live, collapsed: false, actual: tucked,
                     read: { snapshot(arrivalOrder) }, resizeBoundary: { hide, _ in
                         changes.append(d); widths[d] = hide ? 5010 : 11; return widths[d]!
                     })
@@ -124,7 +124,7 @@ enum AlwaysHiddenSelfCheck {
             } catch ArrangementFailure.layout { check(true, "完全隐藏实际有成员时仍拒绝误藏普通收纳成员") }
             var hideEmpty = true
             let invalid = snapshot(["new-visible", "returning", a, "h", d, "v", t, "r"])
-            _ = try await CollectionTransition.perform(groups: live, collapsed: true, actual: invalid, boundaryID: a,
+            _ = try await CollectionTimingSelfCheck.resizeFixture(groups: live, collapsed: true, actual: invalid, boundaryID: a,
                 read: { invalid }, resizeBoundary: { hide, _ in hideEmpty = hide; return 11 })
             check(!hideEmpty, "其他分区待恢复时仍可保持空边界展开，不重复触发无关校验")
         } catch { check(false, "应用图标出现后的空边界回归：\(error)") }
