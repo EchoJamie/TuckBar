@@ -89,6 +89,24 @@ enum CollectionTimingSelfCheck {
 
         } catch { check(false, "原生宽度切换：\(error)") }
 
+        do {
+            physical = ["h1", "h2", b, "left", t, "right"]; closed = false
+            var activity = MenuItem(id: "live", pid: 65290, bundleID: "com.apple.controlcenter", appName: "Control Center",
+                title: "Activity", frame: CGRect(x: 811, y: 0, width: 137, height: 30),
+                axIdentifier: "com.meituan.imeituan.liveActivity")
+            activity.window = ItemWindow(id: 329585, ownerPID: 65290, ownerBundleID: "com.apple.controlcenter",
+                title: "Item-23", frame: activity.frame, layer: 25)
+            let actual = snapshot() + [activity, MenuItem(id: MenuGroups.alwaysDividerID, pid: 1,
+                bundleID: "fixture", appName: "a", title: "a", frame: CGRect(x: 800, y: 0, width: 1, height: 24))]
+            let live = MenuGroups(visible: ["live", "left", t, "right"], hidden: groups.hidden)
+            try CollectionTransition.validateNative(groups: live, actual: actual)
+            try CollectionTransition.apply(groups: live, collapsed: true, actual: actual) { closed = $0 }
+            check(closed, "现场 Item-23 实时活动位于分隔项左侧时，不触发普通显示成员的误藏拦截")
+            let plan = try CollectionBoundaryRepair.plan(groups: live, actual: actual)
+            check(plan != nil && plan!.allSatisfy { MenuGroups.controlIDs.contains($0.sourceID) },
+                  "恢复规划排除现场实时活动，只允许必要的内部边界调整")
+        } catch { check(false, "现场实时活动身份贯穿收纳与恢复：\(error)") }
+
         // R03 target planning remains an audit of the requested result, not the
         // implementation of the native trial. Passing it does NOT satisfy R03.
         // Exhaust all stable interleavings so cancellation recovery cannot rely

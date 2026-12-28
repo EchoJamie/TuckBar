@@ -60,6 +60,22 @@ enum SystemComponentSelfCheck {
         check(item(native: "com.meituan.imeituan.liveActivity").capabilities == fixed &&
               item(ax: "com.example.delivery.liveActivity").capabilities == fixed,
               "实时活动按系统组件类型识别，不作为可持久整理的普通图标")
+        check(item(ax: "com.meituan.imeituan.liveActivity", native: "Item-23").capabilities == fixed,
+              "现场实时活动的通用 Item-23 窗口名不能覆盖具体 AX 组件身份")
+        let activity = item(id: "live", ax: "com.meituan.imeituan.liveActivity", native: "Item-23")
+        let hidden = item(id: "hidden", x: 0, bundle: "third.party.app", ax: "Item-0")
+        let divider = item(id: MenuGroups.dividerID, x: 50, bundle: "local.tuckbar.preview")
+        let toggle = item(id: MenuGroups.toggleID, x: 150, bundle: "local.tuckbar.preview")
+        let restored = MenuGroups.initial(items: [activity, hidden, divider, toggle], divider: divider, toggle: toggle,
+            saved: ["hidden": ["com.apple.controlcenter:com.meituan.imeituan.liveActivity", "third.party.app:Item-0"]])
+        check(restored.visible.contains(activity.id) && !restored.hidden.contains(activity.id) && restored.hidden.contains(hidden.id),
+              "重新读取时实时活动归显示区，错误收纳记录不覆盖固定能力，其他已存收纳成员保留")
+        check(item(ax: "com.apple.menuextra.audiovideo", native: "Item-7").capabilities == cannotHide &&
+              item(ax: "com.apple.menuextra.clock", native: "Item-9").capabilities == fixed,
+              "通用宿主窗口名不覆盖录制状态与时钟的具体身份")
+        check(item(native: "Item-23").capabilities == movable &&
+              item(ax: "WiFi", native: "Item-23").capabilities == movable,
+              "通用编号本身不限制普通或尚未识别的组件")
         check(item(bundle: "third.party.app", native: "com.example.liveActivity").capabilities == movable,
               "已确认来源的第三方普通图标不因同名宿主被限制")
         check(item(native: "com.apple.menuextra.audiovideo").capabilities == cannotHide,

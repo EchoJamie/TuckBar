@@ -21,6 +21,9 @@ enum SystemComponentPolicy {
         func token(_ raw: String?) -> String? {
             guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                   !value.isEmpty, !genericNames.contains(value) else { return nil }
+            // Control Center's numbered host windows do not identify a component.
+            // Keep ScreenCaptureUI's Item-0 identity, which has a specific policy.
+            if namespace == "com.apple.controlcenter", value.range(of: "^item-[0-9]+$", options: .regularExpression) != nil { return nil }
             for prefix in ["com.apple.controlcenter.", "com.apple.systemuiserver.", "com.apple.screencaptureui.", "com.apple.menuextra."] {
                 if value.hasPrefix(prefix) { value = String(value.dropFirst(prefix.count)); break }
             }
