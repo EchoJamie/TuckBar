@@ -32,7 +32,7 @@ enum BrandDrawing {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = collapsed ? "展开收起的图标" : "收起图标"
+        image.accessibilityDescription = collapsed ? L10n.t("展开收起的图标") : L10n.t("收起图标")
         return image
     }
 }

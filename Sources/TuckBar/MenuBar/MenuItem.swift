@@ -31,7 +31,7 @@ struct MenuItem: Identifiable, Sendable {
 enum MenuSection: String, CaseIterable {
     case visible, hidden, disabled
     var title: String {
-        switch self { case .visible: return "显示"; case .hidden: return "收纳"; case .disabled: return "完全隐藏" }
+        switch self { case .visible: return L10n.t("显示"); case .hidden: return L10n.t("收纳"); case .disabled: return L10n.t("完全隐藏") }
     }
     var placement: Placement { self == .disabled ? .before(MenuGroups.alwaysDividerID) : self == .hidden ? .before(MenuGroups.dividerID) : .after(MenuGroups.dividerID) }
 }
@@ -51,17 +51,17 @@ enum LayoutRules {
     }
 
     static func validate(source: MenuItem, target: MenuItem, display: CGRect, windowAddressed: Bool = false) -> String? {
-        guard source.id != target.id else { return "图标已经在这个位置。" }
-        guard source.canMove else { return "macOS 固定了这个组件的位置，无法移动。" }
+        guard source.id != target.id else { return L10n.t("图标已经在这个位置。") }
+        guard source.canMove else { return L10n.t("macOS 固定了这个组件的位置，无法移动。") }
         guard abs(source.frame.midY - target.frame.midY) < 4 else {
-            return "请把两个图标放在同一块屏幕的菜单栏后再调整。"
+            return L10n.t("请把两个图标放在同一块屏幕的菜单栏后再调整。")
         }
         guard !windowAddressed || (source.window != nil && target.window != nil) else {
-            return "未能确认图标窗口，请刷新后重试。"
+            return L10n.t("未能确认图标窗口，请刷新后重试。")
         }
         guard (windowAddressed && abs(source.frame.minY - display.minY) < 8) ||
                 (display.contains(source.frame) && display.contains(target.frame)) else {
-            return "图标位于屏幕范围外。请先展开菜单栏，或暂时减少菜单栏图标后重试。"
+            return L10n.t("图标位于屏幕范围外。请先展开菜单栏，或暂时减少菜单栏图标后重试。")
         }
         return nil
     }

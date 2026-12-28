@@ -29,7 +29,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         toggle.button?.target = self
         toggle.button?.action = #selector(clicked)
         toggle.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        toggle.button?.setAccessibilityLabel("收纳栏")
+        toggle.button?.setAccessibilityLabel(L10n.t("收纳栏"))
         toggleItem = toggle
 
         let divider = NSStatusBar.system.statusItem(withLength: 1)
@@ -39,7 +39,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         divider.button?.cell?.isEnabled = false
         divider.button?.isHighlighted = false
         divider.button?.image = nil
-        divider.button?.setAccessibilityLabel("收起区域边界")
+        divider.button?.setAccessibilityLabel(L10n.t("收起区域边界"))
         dividerItem = divider
 
         let always = NSStatusBar.system.statusItem(withLength: 1)
@@ -47,7 +47,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         always.behavior = []
         always.button?.title = ""
         always.button?.cell?.isEnabled = false
-        always.button?.setAccessibilityLabel("完全隐藏区域边界")
+        always.button?.setAccessibilityLabel(L10n.t("完全隐藏区域边界"))
         alwaysDividerItem = always
         revealAll()
         updateScrollMonitoring()
@@ -96,13 +96,21 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         collapsed = value && enabled
         toggleItem?.button?.image = collapsed ? BrandAssets.tuckedIcon : BrandAssets.expandedIcon
         toggleItem?.button?.imagePosition = .imageOnly
-        toggleItem?.button?.setAccessibilityLabel(collapsed ? "收纳栏：展开图标" : "收纳栏：收起图标")
-        toggleItem?.button?.toolTip = triggers.click ? (collapsed ? "点击展开图标；右键整理" : "点击收起图标；右键整理") : "右键整理图标"
+        toggleItem?.button?.setAccessibilityLabel(collapsed ? L10n.t("收纳栏：展开图标") : L10n.t("收纳栏：收起图标"))
+        toggleItem?.button?.toolTip = triggers.click ? (collapsed ? L10n.t("点击展开图标；右键整理") : L10n.t("点击收起图标；右键整理")) : L10n.t("右键整理图标")
     }
 
-    var divider: MenuItem? { item(dividerItem, id: "tuckbar.divider", title: "收起区域边界") }
-    var alwaysDivider: MenuItem? { item(alwaysDividerItem, id: MenuGroups.alwaysDividerID, title: "完全隐藏区域边界") }
-    var toggle: MenuItem? { item(toggleItem, id: "tuckbar.toggle", title: "收纳栏") }
+    /// Reapplies localized labels and tooltips after the interface language changes.
+    func refreshLanguage() {
+        toggleItem?.button?.setAccessibilityLabel(L10n.t("收纳栏"))
+        dividerItem?.button?.setAccessibilityLabel(L10n.t("收起区域边界"))
+        alwaysDividerItem?.button?.setAccessibilityLabel(L10n.t("完全隐藏区域边界"))
+        setPresentation(collapsed: collapsed)
+    }
+
+    var divider: MenuItem? { item(dividerItem, id: "tuckbar.divider", title: L10n.t("收起区域边界")) }
+    var alwaysDivider: MenuItem? { item(alwaysDividerItem, id: MenuGroups.alwaysDividerID, title: L10n.t("完全隐藏区域边界")) }
+    var toggle: MenuItem? { item(toggleItem, id: "tuckbar.toggle", title: L10n.t("收纳栏")) }
 
     var display: CGRect? {
         guard let screen = activeScreen else { return nil }
@@ -129,9 +137,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     func controls(in windows: [ItemWindow]) -> [MenuItem] {
         resolveHosts(in: windows)
-        return [item(alwaysDividerItem, id: MenuGroups.alwaysDividerID, title: "完全隐藏区域边界", windows: windows),
-         item(dividerItem, id: MenuGroups.dividerID, title: "收起区域边界", windows: windows),
-         item(toggleItem, id: MenuGroups.toggleID, title: "收纳栏", windows: windows)].compactMap { $0 }
+        return [item(alwaysDividerItem, id: MenuGroups.alwaysDividerID, title: L10n.t("完全隐藏区域边界"), windows: windows),
+         item(dividerItem, id: MenuGroups.dividerID, title: L10n.t("收起区域边界"), windows: windows),
+         item(toggleItem, id: MenuGroups.toggleID, title: L10n.t("收纳栏"), windows: windows)].compactMap { $0 }
     }
 
     private func resolveHosts(in windows: [ItemWindow]) {
@@ -215,11 +223,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func clicked() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
-            menu.addItem(withTitle: "整理图标…", action: #selector(openEditor), keyEquivalent: "").target = self
-            menu.addItem(withTitle: collapsed ? "展开图标" : "收起图标", action: #selector(toggleFromMenu), keyEquivalent: "").target = self
+            menu.addItem(withTitle: L10n.t("设置…"), action: #selector(openEditor), keyEquivalent: "").target = self
+            menu.addItem(withTitle: collapsed ? L10n.t("展开图标") : L10n.t("收起图标"), action: #selector(toggleFromMenu), keyEquivalent: "").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle: "暂停收纳", action: #selector(disableFromMenu), keyEquivalent: "").target = self
-            menu.addItem(withTitle: "退出 TuckBar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            menu.addItem(withTitle: L10n.t("暂停收纳"), action: #selector(disableFromMenu), keyEquivalent: "").target = self
+            menu.addItem(withTitle: L10n.t("退出 TuckBar"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             guard let toggleItem, let button = toggleItem.button else { return }
             // Let NSStatusItem choose the screen, edge and tracking geometry.
             // Detach after dismissal so the next left click remains a toggle.

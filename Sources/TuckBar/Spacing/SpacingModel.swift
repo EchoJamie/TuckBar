@@ -66,23 +66,23 @@ final class SpacingModel: ObservableObject {
     var canRetry: Bool { !refreshing && receipt?.pending.isEmpty == false && receipt?.value == snapshot?.host }
     var hasDraft: Bool { target != nil && target != snapshot?.host }
     var currentTitle: String {
-        guard let host = snapshot?.host else { return "尚未读取" }
-        if host == .inherited { return "沿用系统设置" }
+        guard let host = snapshot?.host else { return L10n.t("尚未读取") }
+        if host == .inherited { return L10n.t("沿用系统设置") }
         for option in [SpacingChoice.compact, .balanced, .spacious] {
             if host == (try? option.values(customGap: 6)) { return "\(option.title) · \(host.summary)" }
         }
-        return "自定义 · \(host.summary)"
+        return L10n.t("自定义 · %@", host.summary)
     }
 
     var recoveryDescription: String {
-        guard let original else { return "本轮首次应用新间距时记录起点；离开此页或关闭设置窗口即结束本轮。" }
+        guard let original else { return L10n.t("本轮首次应用新间距时记录起点；离开此页或关闭设置窗口即结束本轮。") }
         let time = originalCapturedAt.map {
-            $0.formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: "zh_CN")))
+            $0.formatted(.dateTime.year().month().day().hour().minute().locale(Locale.current))
         } ?? ""
-        return "本轮起点：\(original.summary) · \(time)。本轮内多次应用不覆盖；离开此页或关闭设置窗口即结束本轮。"
+        return L10n.t("本轮起点：%@ · %@。本轮内多次应用不覆盖；离开此页或关闭设置窗口即结束本轮。", original.summary, time)
     }
 
-    var recoveryTitle: String { "恢复本轮调整前" + (original.map { " · \($0.summary)" } ?? "") }
+    var recoveryTitle: String { L10n.t("恢复本轮调整前") + (original.map { " · \($0.summary)" } ?? "") }
 
     func endAdjustmentBatch() {
         adjustmentBatch = nil
@@ -166,7 +166,7 @@ final class SpacingModel: ObservableObject {
             adopt(saved)
             receipt = nil
             defaults.removeObject(forKey: receiptKey)
-            message = "设置已保存，正在准备刷新菜单栏应用。"
+            message = L10n.t("设置已保存，正在准备刷新菜单栏应用。")
             isError = false
             return true
         } catch {
@@ -200,7 +200,7 @@ final class SpacingModel: ObservableObject {
         guard receipt?.value == value, try store.read() == snapshot else { throw SpacingFailure.changedExternally }
         try persistReceipt()
         refreshing = true
-        progress = "准备重新打开相关应用…"
+        progress = L10n.t("准备重新打开相关应用…")
     }
 
     func refreshApplications() async throws {
@@ -208,7 +208,7 @@ final class SpacingModel: ObservableObject {
         for target in receipt.pending where !target.isSelf {
             if Task.isCancelled { break }
             guard try store.read() == snapshot else { throw SpacingFailure.changedExternally }
-            progress = target.isControlCenter ? "正在重新加载 Control Center…" : "正在重新打开 \(target.name)…"
+            progress = target.isControlCenter ? L10n.t("正在重新加载 Control Center…") : L10n.t("正在重新打开 %@…", target.name)
             do {
                 try await SpacingReloader.reopen(target)
                 self.receipt?.completed.insert(target.id)
@@ -221,7 +221,7 @@ final class SpacingModel: ObservableObject {
     func prepareSelfRelaunch() throws -> Bool {
         guard !Task.isCancelled, let receipt, receipt.pending.contains(where: \.isSelf) else { return false }
         try persistReceipt()
-        progress = "正在重新打开 TuckBar…"
+        progress = L10n.t("正在重新打开 TuckBar…")
         try prepareAdjustmentBatchContinuation(token: receipt.id)
         try SpacingSelfRelaunch.prepare(token: receipt.id)
         return true
@@ -231,13 +231,13 @@ final class SpacingModel: ObservableObject {
         refreshing = false; progress = nil
         let pending = receipt?.pending ?? []
         if let receipt, let snapshot, receipt.value != snapshot.host {
-            message = "间距设置已在其他位置变化。请重新选择要应用的设置。"
+            message = L10n.t("间距设置已在其他位置变化。请重新选择要应用的设置。")
             isError = true
             return
         }
         isError = !pending.isEmpty
-        message = pending.isEmpty ? "菜单栏应用已刷新，请查看当前菜单栏的实际间距。" :
-            "设置已保存，\(pending.map(\.name).joined(separator: "、")) 尚待刷新。"
+        message = pending.isEmpty ? L10n.t("菜单栏应用已刷新，请查看当前菜单栏的实际间距。") :
+            L10n.t("设置已保存，%@ 尚待刷新。", pending.map(\.name).joined(separator: L10n.t("、")))
         try? persistReceipt()
     }
 
@@ -251,7 +251,7 @@ final class SpacingModel: ObservableObject {
         let data = try JSONEncoder().encode(receipt)
         defaults.set(data, forKey: receiptKey)
         guard defaults.synchronize(), defaults.data(forKey: receiptKey) == data else {
-            throw SpacingReloadFailure(reason: "无法保存应用刷新进度。")
+            throw SpacingReloadFailure(reason: L10n.t("无法保存应用刷新进度。"))
         }
     }
 }

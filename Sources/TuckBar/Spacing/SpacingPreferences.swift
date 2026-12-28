@@ -6,10 +6,10 @@ struct SpacingPair: Codable, Equatable {
     static let inherited = SpacingPair()
 
     var summary: String {
-        if self == .inherited { return "系统设置" }
-        let gap = spacing.map(String.init) ?? "沿用系统"
-        if let spacing, padding == spacing / 2 { return "间距 \(gap)" }
-        return "间距 \(gap)，留白 \(padding.map(String.init) ?? "沿用系统")"
+        if self == .inherited { return L10n.t("系统设置") }
+        let gap = spacing.map(String.init) ?? L10n.t("沿用系统")
+        if let spacing, padding == spacing / 2 { return L10n.t("间距 %@", gap) }
+        return L10n.t("间距 %@，留白 %@", gap, padding.map(String.init) ?? L10n.t("沿用系统"))
     }
 }
 
@@ -23,11 +23,11 @@ enum SpacingChoice: String, CaseIterable {
     static let customRange = 0...12
     var title: String {
         switch self {
-        case .system: return "系统设置"
-        case .compact: return "紧凑"
-        case .balanced: return "适中"
-        case .spacious: return "宽松"
-        case .custom: return "自定义"
+        case .system: return L10n.t("系统设置")
+        case .compact: return L10n.t("紧凑")
+        case .balanced: return L10n.t("适中")
+        case .spacious: return L10n.t("宽松")
+        case .custom: return L10n.t("自定义")
         }
     }
     var presetGap: Int? {
@@ -50,12 +50,12 @@ enum SpacingFailure: LocalizedError {
     case invalidValue, unreadable, backupUnavailable, changedExternally, writeFailed, rollbackFailed
     var errorDescription: String? {
         switch self {
-        case .invalidValue: return "请选择 0 到 12 之间的间距。"
-        case .unreadable: return "无法读取当前间距设置。请重新读取后再试。"
-        case .backupUnavailable: return "无法保存或读取本轮调整前的恢复记录。"
-        case .changedExternally: return "间距已被其他工具修改。请重新读取，再确认要应用的设置。"
-        case .writeFailed: return "设置未能保存，已恢复本次操作前的值。"
-        case .rollbackFailed: return "设置保存失败，且未能完整恢复。本轮起点仍已保留，请重新读取后使用“恢复本轮调整前”。"
+        case .invalidValue: return L10n.t("请选择 0 到 12 之间的间距。")
+        case .unreadable: return L10n.t("无法读取当前间距设置。请重新读取后再试。")
+        case .backupUnavailable: return L10n.t("无法保存或读取本轮调整前的恢复记录。")
+        case .changedExternally: return L10n.t("间距已被其他工具修改。请重新读取，再确认要应用的设置。")
+        case .writeFailed: return L10n.t("设置未能保存，已恢复本次操作前的值。")
+        case .rollbackFailed: return L10n.t("设置保存失败，且未能完整恢复。本轮起点仍已保留，请重新读取后使用“恢复本轮调整前”。")
         }
     }
 }

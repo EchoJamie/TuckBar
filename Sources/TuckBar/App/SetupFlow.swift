@@ -6,9 +6,9 @@ struct SetupFlow {
 
         var title: String {
             switch self {
-            case .permission: return "授予权限"
-            case .conflict: return "检查冲突"
-            case .arrangement: return "整理图标"
+            case .permission: return L10n.t("授予权限")
+            case .conflict: return L10n.t("检查冲突")
+            case .arrangement: return L10n.t("整理图标")
             }
         }
     }

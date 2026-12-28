@@ -25,9 +25,9 @@ enum WindowDragFailure: LocalizedError {
     case unavailable, delivery, pickup
     var errorDescription: String? {
         switch self {
-        case .unavailable: return "图标窗口已变化，请刷新后重试。"
-        case .delivery: return "macOS 未接收图标移动事件，请刷新后重试。"
-        case .pickup: return "macOS 尚未提起图标，已停止移动，请重试。"
+        case .unavailable: return L10n.t("图标窗口已变化，请刷新后重试。")
+        case .delivery: return L10n.t("macOS 未接收图标移动事件，请刷新后重试。")
+        case .pickup: return L10n.t("macOS 尚未提起图标，已停止移动，请重试。")
         }
     }
 }

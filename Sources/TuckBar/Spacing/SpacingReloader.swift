@@ -78,26 +78,26 @@ enum SpacingReloader {
 
     static func reopen(_ target: SpacingRefreshTarget) async throws {
         try Task.checkCancellation()
-        guard !target.isSelf else { throw SpacingReloadFailure(reason: "TuckBar 将在最后重新打开。") }
+        guard !target.isSelf else { throw SpacingReloadFailure(reason: L10n.t("TuckBar 将在最后重新打开。")) }
         let matchingBundle = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleID).filter { !$0.isTerminated }
         let running = instances(target)
-        guard matchingBundle.count == running.count else { throw SpacingReloadFailure(reason: "应用位置已变化，请重新读取应用列表。") }
-        guard running.count <= 1 else { throw SpacingReloadFailure(reason: "存在多个应用实例，请手动重新打开。") }
+        guard matchingBundle.count == running.count else { throw SpacingReloadFailure(reason: L10n.t("应用位置已变化，请重新读取应用列表。")) }
+        guard running.count <= 1 else { throw SpacingReloadFailure(reason: L10n.t("存在多个应用实例，请手动重新打开。")) }
         if let app = running.first {
             // A replacement PID/launch date already picked up the saved configuration.
             if app.processIdentifier != target.pid || app.launchDate != target.launchedAt {
                 let deadline = Date().addingTimeInterval(12)
                 while !app.isFinishedLaunching && !app.isTerminated && Date() < deadline { await settle() }
                 guard app.isFinishedLaunching && !app.isTerminated else {
-                    throw SpacingReloadFailure(reason: "新的应用实例尚未完成启动，请稍后重试。")
+                    throw SpacingReloadFailure(reason: L10n.t("新的应用实例尚未完成启动，请稍后重试。"))
                 }
                 return
             }
             let requested = app.terminate()
-            if !requested && !app.isTerminated { throw SpacingReloadFailure(reason: "应用未接受退出请求，已保留运行。") }
+            if !requested && !app.isTerminated { throw SpacingReloadFailure(reason: L10n.t("应用未接受退出请求，已保留运行。")) }
             let deadline = Date().addingTimeInterval(8)
             while !app.isTerminated && Date() < deadline { await settle() }
-            guard app.isTerminated else { throw SpacingReloadFailure(reason: "应用尚未退出，请处理它的保存提示后重试。") }
+            guard app.isTerminated else { throw SpacingReloadFailure(reason: L10n.t("应用尚未退出，请处理它的保存提示后重试。")) }
         }
         if target.isControlCenter {
             let deadline = Date().addingTimeInterval(10)
@@ -105,11 +105,11 @@ enum SpacingReloader {
                 if instances(target).contains(where: { $0.processIdentifier != target.pid && $0.isFinishedLaunching }) { return }
                 await settle()
             }
-            throw SpacingReloadFailure(reason: "尚未确认 Control Center 重新加载，请稍后重试。")
+            throw SpacingReloadFailure(reason: L10n.t("尚未确认 Control Center 重新加载，请稍后重试。"))
         }
         if instances(target).contains(where: { $0.isFinishedLaunching }) { return }
         guard let bundle = Bundle(path: target.path), bundle.bundleIdentifier == target.bundleID else {
-            throw SpacingReloadFailure(reason: "应用路径已变化，请手动重新打开。")
+            throw SpacingReloadFailure(reason: L10n.t("应用路径已变化，请手动重新打开。"))
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -126,7 +126,7 @@ enum SpacingReloader {
             if let error = result.error { throw error }
             await settle()
         }
-        throw SpacingReloadFailure(reason: "应用尚未完成启动，请手动检查后重试。")
+        throw SpacingReloadFailure(reason: L10n.t("应用尚未完成启动，请手动检查后重试。"))
     }
 }
 
@@ -134,7 +134,7 @@ enum SpacingReloader {
 /// through Launch Services. It never terminates a process or changes preferences.
 enum SpacingSelfRelaunch {
     static func prepare(token: String) throws {
-        guard let executable = Bundle.main.executableURL else { throw SpacingReloadFailure(reason: "无法找到 TuckBar 可执行文件。") }
+        guard let executable = Bundle.main.executableURL else { throw SpacingReloadFailure(reason: L10n.t("无法找到 TuckBar 可执行文件。")) }
         let process = Process()
         process.executableURL = executable
         process.arguments = ["--spacing-relaunch-helper", String(getpid()), token]

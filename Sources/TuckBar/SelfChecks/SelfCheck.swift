@@ -99,6 +99,7 @@ enum SelfCheck {
         check(oldPreview.icon(for: item("a", x: 800)) != nil,
               "真实坐标先更新时按旧图的采集坐标裁切缓存，不裁错图标或丢失入口")
         passed += CollectionTriggersSelfCheck.run()
+        passed += PreferencesSelfCheck.run()
         passed += await LoginItemSelfCheck.run()
         passed += EditorSelfCheck.run()
         passed += ArrangementSelfCheck.run()

@@ -62,7 +62,7 @@ struct MenuBarPreview {
     }
 
     var cacheDescription: String? {
-        cachedIDs.isEmpty ? nil : "部分图像为上次读取的缓存，非当前画面；图标记录保留，可继续整理。"
+        cachedIDs.isEmpty ? nil : L10n.t("部分图像为上次读取的缓存，非当前画面；图标记录保留，可继续整理。")
     }
 
     func validatedImage(for currentItems: [MenuItem], controls currentControls: [MenuItem]) -> NSImage? {
@@ -88,10 +88,10 @@ enum PreviewFailure: LocalizedError, Equatable {
     case permission, missingDisplay, unavailable, timedOut
     var errorDescription: String? {
         switch self {
-        case .permission: return "请先开启屏幕录制权限，以显示菜单栏的实际图标。"
-        case .missingDisplay: return "当前显示器已变化，请重新刷新预览。"
-        case .unavailable: return "菜单栏暂时不可见。请退出全屏或显示菜单栏后再刷新。"
-        case .timedOut: return "屏幕捕获服务未及时响应。"
+        case .permission: return L10n.t("请先开启屏幕录制权限，以显示菜单栏的实际图标。")
+        case .missingDisplay: return L10n.t("当前显示器已变化，请重新刷新预览。")
+        case .unavailable: return L10n.t("菜单栏暂时不可见。请退出全屏或显示菜单栏后再刷新。")
+        case .timedOut: return L10n.t("屏幕捕获服务未及时响应。")
         }
     }
 }

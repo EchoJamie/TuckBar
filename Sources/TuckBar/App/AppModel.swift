@@ -7,6 +7,21 @@ import os
 final class AppModel: ObservableObject {
     @Published private(set) var enabled = false
     @Published private(set) var collapsed = false
+    @Published var language: InterfaceLanguage {
+        didSet {
+            guard oldValue != language else { return }
+            UserDefaults.standard.set(language.rawValue, forKey: PreferencesKeys.interfaceLanguage)
+            L10n.configure(selection: language)
+            NotificationCenter.default.post(name: .interfaceLanguageDidChange, object: nil)
+        }
+    }
+    @Published var appearance: AppearanceMode {
+        didSet {
+            guard oldValue != appearance else { return }
+            UserDefaults.standard.set(appearance.rawValue, forKey: PreferencesKeys.appearanceMode)
+            NSApp.appearance = appearance.appearance
+        }
+    }
     @Published private(set) var trusted = AXIsProcessTrusted()
     @Published private(set) var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
     @Published private(set) var preview: MenuBarPreview?
@@ -59,6 +74,15 @@ final class AppModel: ObservableObject {
     private var iconCache: [String: (windowID: CGWindowID?, image: NSImage)] = [:]
     private let toggleLog = Logger(subsystem: "local.tuckbar.preview", category: "CollectionToggle")
     private var wantsManagement = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
+
+    init() {
+        let language = InterfaceLanguage.stored()
+        let appearance = AppearanceMode.stored()
+        self.language = language
+        self.appearance = appearance
+        L10n.configure(selection: language)
+        NSApp.appearance = appearance.appearance
+    }
 
     private var setupFlow: SetupFlow {
         SetupFlow(trusted: trusted, screenCaptureTrusted: screenCaptureTrusted, hasConflicts: !conflictingApps.isEmpty, wantsManagement: wantsManagement)
@@ -121,7 +145,7 @@ final class AppModel: ObservableObject {
             let id = app.bundleIdentifier ?? ""
             let name = app.localizedName?.lowercased() ?? ""
             return knownManagers.contains(id) || ["ice", "ice 2", "thaw", "hidden bar", "bartender 5", "bartender 6"].contains(name)
-        }.map { $0.localizedName ?? "其他菜单栏管理器" }
+        }.map { $0.localizedName ?? L10n.t("其他菜单栏管理器") }
         if !setupFlow.shouldManage && enabled {
             disable(persist: false)
             // Bring the required step back if permission is revoked or a manager starts.
@@ -148,7 +172,7 @@ final class AppModel: ObservableObject {
         collapsed = false
         UserDefaults.standard.set(true, forKey: "enabled")
         lastExpanded = Date()
-        report("在常驻和收起栏之间拖动图标；同一栏内拖动调整顺序。")
+        report(L10n.t("在常驻和收起栏之间拖动图标；同一栏内拖动调整顺序。"))
         Task { try? await Task.sleep(nanoseconds: 350_000_000); await refresh() }
     }
 
@@ -240,7 +264,7 @@ final class AppModel: ObservableObject {
                 // cannot reverse an expansion or disable editor operations.
                 layoutPending = true
                 if !messageIsError {
-                    report("部分图标实际跨区，已保留该区域的显示状态，可继续整理。", error: true)
+                    report(L10n.t("部分图标实际跨区，已保留该区域的显示状态，可继续整理。"), error: true)
                 }
             }
         }
@@ -253,7 +277,7 @@ final class AppModel: ObservableObject {
         generation += 1
         let version = generation
         isMoving = true
-        report("正在恢复收纳区域…")
+        report(L10n.t("正在恢复收纳区域…"))
         moveTask = Task {
             defer {
                 isMoving = false; moveTask = nil; lastExpanded = Date()
@@ -285,11 +309,12 @@ final class AppModel: ObservableObject {
                 self.groups = native.followingNativeOrder(repaired)
                 saveGroups(items: repaired)
                 layoutPending = false
-                report("分组排列已就绪。")
+                report(L10n.t("分组排列已就绪。"))
             } catch {
                 guard version == generation, enabled else { return }
                 layoutPending = true
-                report(Task.isCancelled ? "恢复已取消，菜单栏保持展开，可手动重试。" : "\(error.localizedDescription) 菜单栏保持展开，请手动重试恢复。", error: true)
+                report(Task.isCancelled ? L10n.t("恢复已取消，菜单栏保持展开，可手动重试。")
+                       : L10n.t("%@ 菜单栏保持展开，请手动重试恢复。", error.localizedDescription), error: true)
             }
         }
     }
@@ -376,7 +401,7 @@ final class AppModel: ObservableObject {
     private func descriptors() -> [AppDescriptor] {
         NSWorkspace.shared.runningApplications.filter {
             !$0.isTerminated && $0.isFinishedLaunching && $0.processIdentifier != getpid() && ($0.activationPolicy != .prohibited || ["com.apple.controlcenter", "com.apple.systemuiserver", "com.apple.TextInputMenuAgent", "com.apple.Spotlight", "com.apple.screencaptureui"].contains($0.bundleIdentifier ?? ""))
-        }.map { AppDescriptor(pid: $0.processIdentifier, name: $0.localizedName ?? "应用", bundleID: $0.bundleIdentifier ?? "") }
+        }.map { AppDescriptor(pid: $0.processIdentifier, name: $0.localizedName ?? L10n.t("应用"), bundleID: $0.bundleIdentifier ?? "") }
     }
 
     private func scan() async -> ScanResult {
@@ -469,7 +494,7 @@ final class AppModel: ObservableObject {
             _ = adoptCollection(current, divider: controls.first { $0.id == MenuGroups.dividerID } ?? divider,
                                 toggle: controls.first { $0.id == MenuGroups.toggleID } ?? toggle, controls: controls)
             preview = snapshot
-            previewError = captureFailure.map { "预览未更新：\($0.localizedDescription) 图标记录已保留，可继续整理或稍后刷新。" }
+            previewError = captureFailure.map { L10n.t("预览未更新：%@ 图标记录已保留，可继续整理或稍后刷新。", $0.localizedDescription) }
         } catch {
             guard stillCurrent() else { return }
             preview?.markCached()
@@ -525,8 +550,8 @@ final class AppModel: ObservableObject {
         groups = native
         saveGroups(items: all)
         layoutPending = needsRepair
-        if needsRepair && !wasPending { report("原分组已保留，部分图标实际位置不一致，可主动整理。", error: true) }
-        else if !layoutPending && (initializing || wasPending) && !messageIsError { report("已核对图标分组与原生位置。") }
+        if needsRepair && !wasPending { report(L10n.t("原分组已保留，部分图标实际位置不一致，可主动整理。"), error: true) }
+        else if !layoutPending && (initializing || wasPending) && !messageIsError { report(L10n.t("已核对图标分组与原生位置。")) }
         // Observation can only reconcile boundary widths. Native icon and
         // separator moves belong exclusively to explicit editor operations.
         applyPresentation()
@@ -537,7 +562,7 @@ final class AppModel: ObservableObject {
         draggedID = nil
         editorDrag = nil
         guard canArrange, let groups else {
-            report("当前无法整理，请等待操作完成或刷新后重试。", error: true)
+            report(L10n.t("当前无法整理，请等待操作完成或刷新后重试。"), error: true)
             return
         }
         let destination: MenuSection
@@ -546,7 +571,7 @@ final class AppModel: ObservableObject {
             switch placement { case .before: destination = .hidden; case .after: destination = .visible }
         } else { destination = groups.hidden.contains(placement.targetID) ? .hidden : .visible }
         guard var proposed = groups.moving(sourceID, to: placement, section: destination) else {
-            report("图标已经在这个位置，或目标已变化。"); return
+            report(L10n.t("图标已经在这个位置，或目标已变化。")); return
         }
         let shownSource = editorItem(sourceID)
         let shownDisplay = bar.displayID
@@ -555,7 +580,7 @@ final class AppModel: ObservableObject {
         generation += 1
         let version = generation
         isMoving = true
-        report("正在调整分组，其他图标的归属保持不变…")
+        report(L10n.t("正在调整分组，其他图标的归属保持不变…"))
         toggleLog.notice("editor drop source=\(sourceID, privacy: .public) target=\(placement.targetID, privacy: .public) section=\(destination.rawValue, privacy: .public)")
         moveTask = Task {
             defer {
@@ -571,7 +596,7 @@ final class AppModel: ObservableObject {
                       source.window?.ownerPID == shown.window?.ownerPID,
                       shownDisplay == bar.displayID else { throw ArrangementFailure.changed }
                 guard destination == .visible || source.canHide else {
-                    report("这个组件不能收起，只能放在常驻栏。", error: true); return
+                    report(L10n.t("这个组件不能收起，只能放在常驻栏。"), error: true); return
                 }
                 guard let divider = all.first(where: { $0.id == MenuGroups.dividerID }),
                       let toggle = all.first(where: { $0.id == MenuGroups.toggleID }) else { throw ArrangementFailure.changed }
@@ -610,13 +635,14 @@ final class AppModel: ObservableObject {
                 saveGroups(items: actual)
                 layoutPending = needsRepair
                 toggleLog.notice("editor committed source=\(sourceID, privacy: .public) section=\(destination.rawValue, privacy: .public)")
-                report(needsRepair ? "本次图标已调整，其他位置差异保留，可继续整理。" : "已调整图标，并读取实际位置。")
+                report(needsRepair ? L10n.t("本次图标已调整，其他位置差异保留，可继续整理。") : L10n.t("已调整图标，并读取实际位置。"))
             } catch {
                 toggleLog.notice("editor failed phase=\(phase, privacy: .public) source=\(sourceID, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 guard version == generation, enabled else { return }
                 // Do not infer new membership from a partially completed native drag.
                 layoutPending = true
-                report(Task.isCancelled ? "调整已取消，原分组记录保留，可继续整理。" : "\(error.localizedDescription) 原分组记录保留，可继续整理。", error: true)
+                report(Task.isCancelled ? L10n.t("调整已取消，原分组记录保留，可继续整理。")
+                       : L10n.t("%@ 原分组记录保留，可继续整理。", error.localizedDescription), error: true)
             }
         }
     }
@@ -744,12 +770,12 @@ final class AppModel: ObservableObject {
                     spacingUnresolved = SpacingReloader.unresolvedNames(for: fresh.items)
                 }
                 try Task.checkCancellation()
-                guard !targets.isEmpty else { throw SpacingReloadFailure(reason: "尚未识别到可刷新的菜单栏应用，请重新读取后再试。") }
+                guard !targets.isEmpty else { throw SpacingReloadFailure(reason: L10n.t("尚未识别到可刷新的菜单栏应用，请重新读取后再试。")) }
                 try spacing.beginRefresh(value, targets: targets, retry: retry)
                 // Persist component records before any process changes.
                 // Relaunch uses ordinary observation, without a repair task.
                 guard UserDefaults.standard.synchronize() else {
-                    throw SpacingReloadFailure(reason: "无法保存图标分组恢复状态，尚未重开应用。")
+                    throw SpacingReloadFailure(reason: L10n.t("无法保存图标分组恢复状态，尚未重开应用。"))
                 }
                 bar.revealAll(); collapsed = false
                 try await spacing.refreshApplications()
@@ -763,7 +789,7 @@ final class AppModel: ObservableObject {
                 } else { spacing.finishRefresh() }
             } catch {
                 if spacing.refreshing { groups = nil; items = []; preview = nil; iconCache = [:]; layoutPending = true }
-                spacing.fail(Task.isCancelled ? "已停止后续刷新，未完成的应用可稍后重试。" : error.localizedDescription)
+                spacing.fail(Task.isCancelled ? L10n.t("已停止后续刷新，未完成的应用可稍后重试。") : error.localizedDescription)
             }
         }
     }

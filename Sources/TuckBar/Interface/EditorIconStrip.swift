@@ -122,8 +122,8 @@ private final class IconStripView: NSView, NSDraggingSource {
         removeAllToolTips()
         for slot in slots {
             if let item = slot.item {
-                let note = model.editorImage(for: item) == nil ? " · 当前图像不可用" :
-                    (model.preview?.cachedIDs.contains(item.id) == true ? " · 上次读取的图像" : "")
+                let note = model.editorImage(for: item) == nil ? L10n.t(" · 当前图像不可用") :
+                    (model.preview?.cachedIDs.contains(item.id) == true ? L10n.t(" · 上次读取的图像") : "")
                 addToolTip(slot.rect, owner: "\(item.appName) · \(item.title)\(note)" as NSString, userData: nil)
             }
         }
@@ -131,7 +131,7 @@ private final class IconStripView: NSView, NSDraggingSource {
             guard let item = slot.item else { return nil }
             return NSAccessibilityElement.element(withRole: .button,
                 frame: window?.convertToScreen(convert(slot.rect, to: nil)) ?? .zero,
-                label: "\(item.appName)，\(section.title)", parent: self) as? NSAccessibilityElement
+                label: L10n.t("%@，%@", item.appName, section.title), parent: self) as? NSAccessibilityElement
         })
         needsDisplay = true
     }
@@ -158,7 +158,7 @@ private final class IconStripView: NSView, NSDraggingSource {
             }
         }
         if slots.isEmpty {
-            let text = section == .disabled ? "将无需日常展开的图标拖到这里" : "将图标拖到这里"
+            let text = section == .disabled ? L10n.t("将无需日常展开的图标拖到这里") : L10n.t("将图标拖到这里")
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
             let width = (text as NSString).size(withAttributes: attributes).width
@@ -243,7 +243,7 @@ private final class IconStripView: NSView, NSDraggingSource {
         selected = item
         let menu = NSMenu()
         for (index, destination) in MenuSection.allCases.enumerated() where destination != section {
-            let entry = NSMenuItem(title: "移到\(destination.title)", action: #selector(moveSelection(_:)), keyEquivalent: "")
+            let entry = NSMenuItem(title: L10n.t("移到%@", destination.title), action: #selector(moveSelection(_:)), keyEquivalent: "")
             entry.target = self; entry.tag = index
             entry.isEnabled = model.canArrange && (destination == .visible || item.canHide) &&
                 (destination != .disabled || model.canDisable(item)) && (item.canMove)
@@ -251,7 +251,7 @@ private final class IconStripView: NSView, NSDraggingSource {
         }
         do {
             menu.addItem(.separator())
-            for (offset, title) in [(-1, "向左移动"), (1, "向右移动")] {
+            for (offset, title) in [(-1, L10n.t("向左移动")), (1, L10n.t("向右移动"))] {
                 let entry = NSMenuItem(title: title, action: #selector(nudgeSelection(_:)), keyEquivalent: "")
                 entry.target = self; entry.tag = offset
                 let members = model.editorItems(in: section)

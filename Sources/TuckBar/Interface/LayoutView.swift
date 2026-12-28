@@ -14,11 +14,11 @@ struct LayoutView: View {
                     Text(model.settingsPage.title).font(.title2.weight(.semibold))
                     Spacer()
                     if model.stage == .arrangement && model.enabled && model.settingsPage == .arrangement {
-                        Button("刷新") { Task { await model.refresh() } }.disabled(model.isMoving)
+                        Button(L10n.t("刷新")) { Task { await model.refresh() } }.disabled(model.isMoving)
                     }
                 }
                 if model.settingsPage == .general {
-                    GeneralSettingsView(loginItem: model.loginItem)
+                    GeneralSettingsView(model: model)
                     Spacer(minLength: 0)
                 } else {
                     if model.stage != .arrangement { setupProgress }
@@ -39,9 +39,9 @@ struct LayoutView: View {
                     if model.isMoving && !model.spacing.refreshing {
                         HStack {
                             ProgressView().controlSize(.small)
-                            Text("正在调整图标…").font(.callout).foregroundStyle(.secondary)
+                            Text(L10n.t("正在调整图标…")).font(.callout).foregroundStyle(.secondary)
                             Spacer()
-                            Button("停止调整") { model.cancelArrangement() }
+                            Button(L10n.t("停止调整")) { model.cancelArrangement() }
                         }
                     }
                 }
@@ -90,7 +90,7 @@ struct LayoutView: View {
                     Text(step.title).fontWeight(current ? .semibold : .regular)
                 }
                 .foregroundStyle(completed || current ? Color.teal : Color.secondary)
-                .accessibilityLabel("\(step.title)，\(completed ? "已完成" : current ? "当前步骤" : "待完成")")
+                .accessibilityLabel(L10n.t("%@，%@", step.title, completed ? L10n.t("已完成") : current ? L10n.t("当前步骤") : L10n.t("待完成")))
                 if step != .arrangement {
                     Rectangle().fill(.secondary.opacity(0.2)).frame(height: 1)
                 }
@@ -100,27 +100,27 @@ struct LayoutView: View {
 
     private var permissionStep: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("先允许收纳栏显示和整理图标").font(.title2.weight(.semibold))
+            Text(L10n.t("先允许收纳栏显示和整理图标")).font(.title2.weight(.semibold))
             VStack(alignment: .leading, spacing: 8) {
-                Label(model.trusted ? "辅助功能已开启" : "辅助功能：用于拖动和调整图标", systemImage: model.trusted ? "checkmark.circle.fill" : "hand.point.up.left")
+                Label(model.trusted ? L10n.t("辅助功能已开启") : L10n.t("辅助功能：用于拖动和调整图标"), systemImage: model.trusted ? "checkmark.circle.fill" : "hand.point.up.left")
                     .foregroundStyle(model.trusted ? Color.teal : Color.primary)
-                Label(model.screenCaptureTrusted ? "屏幕录制权限已开启" : "屏幕录制：用于显示菜单栏实际图像", systemImage: model.screenCaptureTrusted ? "checkmark.circle.fill" : "menubar.rectangle")
+                Label(model.screenCaptureTrusted ? L10n.t("屏幕录制权限已开启") : L10n.t("屏幕录制：用于显示菜单栏实际图像"), systemImage: model.screenCaptureTrusted ? "checkmark.circle.fill" : "menubar.rectangle")
                     .foregroundStyle(model.screenCaptureTrusted ? Color.teal : Color.primary)
             }.font(.callout)
-            Text("预览只读取菜单栏区域，不录制音频、不保存截图。授权后返回这里，收纳栏会自动继续。")
+            Text(L10n.t("预览只读取菜单栏区域，不录制音频、不保存截图。授权后返回这里，收纳栏会自动继续。"))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !model.trusted {
-                Button("开启辅助功能权限") { model.requestPermission() }
+                Button(L10n.t("开启辅助功能权限")) { model.requestPermission() }
                     .buttonStyle(.borderedProminent).controlSize(.large)
-                Text("在系统设置 → 隐私与安全性 → 辅助功能中，打开 \(BrandAssets.applicationName)。")
+                Text(L10n.t("在系统设置 → 隐私与安全性 → 辅助功能中，打开 %@。", BrandAssets.applicationName))
                     .font(.caption).foregroundStyle(.secondary)
             } else if !model.screenCaptureTrusted {
-                Button("开启屏幕录制权限") { model.requestScreenCapturePermission() }
+                Button(L10n.t("开启屏幕录制权限")) { model.requestScreenCapturePermission() }
                     .buttonStyle(.borderedProminent).controlSize(.large)
-                Text("在系统设置的屏幕录制权限页允许 \(BrandAssets.applicationName)。如系统要求重新打开应用，请按系统提示操作。")
+                Text(L10n.t("在系统设置的屏幕录制权限页允许 %@。如系统要求重新打开应用，请按系统提示操作。", BrandAssets.applicationName))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Text("两项权限就绪后再检查其他菜单栏管理器。")
+            Text(L10n.t("两项权限就绪后再检查其他菜单栏管理器。"))
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
@@ -128,29 +128,29 @@ struct LayoutView: View {
 
     private var conflictStep: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Label("所需权限已开启", systemImage: "checkmark.circle.fill")
+            Label(L10n.t("所需权限已开启"), systemImage: "checkmark.circle.fill")
                 .font(.subheadline).foregroundStyle(.teal)
             VStack(alignment: .leading, spacing: 8) {
-                Text("先退出其他菜单栏管理器").font(.title2.weight(.semibold))
-                Text("同时管理菜单栏会互相影响图标位置。请从以下应用的菜单中选择退出：")
+                Text(L10n.t("先退出其他菜单栏管理器")).font(.title2.weight(.semibold))
+                Text(L10n.t("同时管理菜单栏会互相影响图标位置。请从以下应用的菜单中选择退出："))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(model.conflictingApps, id: \.self) { name in
                 Label(name, systemImage: "app.badge").font(.headline)
             }
-            Label("退出后自动继续，进入图标整理。", systemImage: "arrow.triangle.2.circlepath")
+            Label(L10n.t("退出后自动继续，进入图标整理。"), systemImage: "arrow.triangle.2.circlepath")
                 .font(.callout).foregroundStyle(.secondary)
-            Button("重新检查") { model.updateEnvironment() }
+            Button(L10n.t("重新检查")) { model.updateEnvironment() }
         }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var pausedStep: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("收纳已暂停", systemImage: "pause.circle").font(.title2.weight(.semibold))
-            Text("权限和运行环境已就绪。恢复后，可以继续整理和收起菜单栏图标。")
+            Label(L10n.t("收纳已暂停"), systemImage: "pause.circle").font(.title2.weight(.semibold))
+            Text(L10n.t("权限和运行环境已就绪。恢复后，可以继续整理和收起菜单栏图标。"))
                 .foregroundStyle(.secondary)
-            Button("恢复收纳") { model.enable() }.buttonStyle(.borderedProminent).controlSize(.large)
+            Button(L10n.t("恢复收纳")) { model.enable() }.buttonStyle(.borderedProminent).controlSize(.large)
         }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
     }
@@ -159,12 +159,12 @@ struct LayoutView: View {
         VStack(alignment: .leading, spacing: 18) {
             LiveMenuBarView(model: model)
             VStack(alignment: .leading, spacing: 10) {
-                Text("展开与收起").font(.subheadline.weight(.semibold))
-                Toggle("点击 TuckBar 图标切换", isOn: $model.triggerPreferences.click)
-                Toggle("在菜单栏上下滑动切换", isOn: $model.triggerPreferences.scroll)
-                Text("两种方式可独立开启，滑动方向跟随系统滚动设置。右键菜单始终可用。")
+                Text(L10n.t("展开与收起")).font(.subheadline.weight(.semibold))
+                Toggle(L10n.t("点击 TuckBar 图标切换"), isOn: $model.triggerPreferences.click)
+                Toggle(L10n.t("在菜单栏上下滑动切换"), isOn: $model.triggerPreferences.scroll)
+                Text(L10n.t("两种方式可独立开启，滑动方向跟随系统滚动设置。右键菜单始终可用。"))
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("展开后 10 秒自动收起", isOn: $model.autoHide)
+                Toggle(L10n.t("展开后 10 秒自动收起"), isOn: $model.autoHide)
             }.toggleStyle(.checkbox).font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
         }
@@ -178,9 +178,9 @@ private struct SpacingActivityFooter: View {
         if spacing.refreshing {
             HStack {
                 ProgressView().controlSize(.small)
-                Text(spacing.progress ?? "正在刷新间距…").font(.callout)
+                Text(spacing.progress ?? L10n.t("正在刷新间距…")).font(.callout)
                 Spacer()
-                Button("停止后续刷新") { app.cancelArrangement() }
+                Button(L10n.t("停止后续刷新")) { app.cancelArrangement() }
             }
         }
     }

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = AppModel()
     private var window: NSWindow?
     private var launchedAtLogin = false
+    private var languageObserver: NSObjectProtocol?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         launchedAtLogin = LaunchContext.isLoginItem(NSAppleEventManager.shared().currentAppleEvent)
@@ -13,15 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        let menu = NSMenu()
-        let root = NSMenuItem()
-        menu.addItem(root)
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "整理图标…", action: #selector(showWindow), keyEquivalent: ",").target = self
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 TuckBar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        root.submenu = appMenu
-        NSApp.mainMenu = menu
+        installMainMenu()
+        languageObserver = NotificationCenter.default.addObserver(forName: .interfaceLanguageDidChange, object: nil,
+                                                                 queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.languageDidChange() }
+        }
         model.bar.onOpen = { [weak self] in self?.showWindow() }
         model.start()
         if !launchedAtLogin && !LaunchContext.isLoginItem(NSAppleEventManager.shared().currentAppleEvent) {
@@ -29,12 +26,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func installMainMenu() {
+        let menu = ApplicationMenu.build(appName: BrandAssets.applicationName,
+                                         settingsTarget: self, settingsAction: #selector(showWindow))
+        NSApp.mainMenu = menu
+        NSApp.windowsMenu = menu.items.last?.submenu
+    }
+
+    private func languageDidChange() {
+        installMainMenu()
+        window?.title = L10n.t("TuckBar · 收纳栏")
+        model.bar.refreshLanguage()
+    }
+
+    deinit {
+        if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) }
+    }
+
     @objc func showWindow() {
         if window == nil {
             let view = LayoutView(model: model)
             let created = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 680),
                                    styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            created.title = "TuckBar · 收纳栏"
+            created.title = L10n.t("TuckBar · 收纳栏")
             created.contentView = NSHostingView(rootView: view)
             created.minSize = NSSize(width: 880, height: 580)
             created.isReleasedWhenClosed = false

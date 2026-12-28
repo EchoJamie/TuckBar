@@ -15,7 +15,7 @@ enum BrandAssets {
         guard let image = NSImage(contentsOf: logoURL) else {
             preconditionFailure("Missing bundled TuckBar logo")
         }
-        image.accessibilityDescription = "TuckBar 收纳栏"
+        image.accessibilityDescription = L10n.t("TuckBar 收纳栏")
         return image
     }()
 

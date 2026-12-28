@@ -10,11 +10,11 @@ enum ArrangementFailure: LocalizedError {
     case changed, layout, fixed, incomplete, observation
     var errorDescription: String? {
         switch self {
-        case .changed: return "整理期间图标已变化，本次调整已停止，请刷新后重试。"
-        case .layout: return "图标分组与菜单栏实际位置不一致。"
-        case .fixed: return "目标排列需要移动 macOS 固定组件，本次调整已停止。"
-        case .incomplete: return "系统未完成收纳区域调整，已停止并保留实际位置。"
-        case .observation: return "菜单栏图标尚未完整读取，本次操作已停止，请刷新后重试。"
+        case .changed: return L10n.t("整理期间图标已变化，本次调整已停止，请刷新后重试。")
+        case .layout: return L10n.t("图标分组与菜单栏实际位置不一致。")
+        case .fixed: return L10n.t("目标排列需要移动 macOS 固定组件，本次调整已停止。")
+        case .incomplete: return L10n.t("系统未完成收纳区域调整，已停止并保留实际位置。")
+        case .observation: return L10n.t("菜单栏图标尚未完整读取，本次操作已停止，请刷新后重试。")
         }
     }
 }

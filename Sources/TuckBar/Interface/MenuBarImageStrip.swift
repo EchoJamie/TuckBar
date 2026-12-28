@@ -13,7 +13,7 @@ struct MenuBarImageStrip: NSViewRepresentable {
         let view = NSImageView()
         view.imageScaling = .scaleNone
         view.imageAlignment = .alignRight
-        view.setAccessibilityLabel("当前菜单栏预览")
+        view.setAccessibilityLabel(L10n.t("当前菜单栏预览"))
         scroll.documentView = view
         return scroll
     }

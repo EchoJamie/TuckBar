@@ -86,7 +86,7 @@ enum MenuItemDiscovery {
             !window.title.isEmpty && window.title != "DragPlaceholder" && window.frame.width <= 512 &&
             window.layer == Int(CGWindowLevelForKey(.statusWindow)) &&
             ["com.apple.controlcenter", "com.apple.systemuiserver", "com.apple.screencaptureui"].contains(window.ownerBundleID) {
-            let item = MenuItem(id: "window:\(window.id)", pid: window.ownerPID, bundleID: "", appName: "菜单栏组件",
+            let item = MenuItem(id: "window:\(window.id)", pid: window.ownerPID, bundleID: "", appName: L10n.t("菜单栏组件"),
                                 title: window.title, frame: window.frame, window: window)
             // Keep genuine window-only extras, but never guess between coincident windows.
             if ItemWindow.match(item, in: windows)?.id == window.id { result.append(item) }

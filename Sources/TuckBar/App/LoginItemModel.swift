@@ -32,11 +32,11 @@ final class LoginItemModel: ObservableObject {
     var isOn: Bool { status == .enabled || status == .requiresApproval }
     var statusText: String {
         switch status {
-        case .enabled: return "已开启，下次登录时自动启动。"
-        case .notRegistered: return "未开启。"
-        case .requiresApproval: return "等待系统批准，请在系统设置的登录项中允许 TuckBar。"
-        case .notFound: return "尚无可用的登录项，开启后将向系统注册。"
-        @unknown default: return "暂时无法确认登录项状态。"
+        case .enabled: return L10n.t("已开启，下次登录时自动启动。")
+        case .notRegistered: return L10n.t("未开启。")
+        case .requiresApproval: return L10n.t("等待系统批准，请在系统设置的登录项中允许 TuckBar。")
+        case .notFound: return L10n.t("尚无可用的登录项，开启后将向系统注册。")
+        @unknown default: return L10n.t("暂时无法确认登录项状态。")
         }
     }
 
@@ -58,7 +58,8 @@ final class LoginItemModel: ObservableObject {
                 try await service.unregister()
             }
         } catch {
-            self.error = "无法\(enabled ? "开启" : "关闭")登录时启动：\(error.localizedDescription)"
+            self.error = enabled ? L10n.t("无法开启登录时启动：%@", error.localizedDescription)
+                : L10n.t("无法关闭登录时启动：%@", error.localizedDescription)
         }
     }
 

@@ -2,11 +2,15 @@
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
+# 产品版本唯一来源：Info.plist、包名与界面展示均读取此值。
+VERSION='0.1.0'
+PREVIEW_BUILD_NUMBER=1
+RELEASE_BUILD_NUMBER=21
 APP_NAME='TuckBar Preview'
-BUILD_NUMBER=1
+BUILD_NUMBER=$PREVIEW_BUILD_NUMBER
 if [[ "$#" -eq 1 && "$1" == '--release' ]]; then
     APP_NAME='TuckBar'
-    BUILD_NUMBER=20
+    BUILD_NUMBER=$RELEASE_BUILD_NUMBER
 elif [[ "$#" -ne 0 ]]; then
     printf '用法：%s [--release]\n' "$0" >&2
     exit 2
@@ -44,7 +48,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <key>CFBundleDisplayName</key><string>TuckBar 收纳栏</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
