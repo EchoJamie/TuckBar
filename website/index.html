@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TuckBar 收纳栏 · Mac 菜单栏整理与图标间距</title>
+  <meta name="description" content="把不常用的菜单栏图标收进收纳栏：原生展开与收起、显示／收纳／完全隐藏三区整理、图标间距调整，支持 macOS {{macOS}} 及以上。">
+  <meta name="theme-color" content="#f6faf9">
+  <link rel="icon" href="./assets/icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body id="top">
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9.5a14 14 0 0 1 18 0M6.5 13a9 9 0 0 1 11 0M10 16.5a4 4 0 0 1 4 0"/><circle cx="12" cy="19.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 28 16"><rect x="1" y="2.5" width="22" height="11" rx="3"/><path d="M25.5 6v4"/><rect x="3.5" y="5" width="14" height="6" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-control" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="3.5"/><circle cx="8" cy="7.5" r="2" fill="currentColor" stroke="none"/><rect x="3" y="13" width="18" height="7" rx="3.5"/><circle cx="16" cy="16.5" r="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 6.5a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H9l-4 3v-3.5A3 3 0 0 1 4 10z"/><circle cx="8.5" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="11.5" cy="9" r=".9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.5 1.5A4 4 0 0 1 17.5 18z"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5v-6z" fill="#30b857" stroke="none"/><path d="m8.5 11.8 2.4 2.4 4.6-4.9" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v16"/></symbol>
+    <symbol id="i-spacing" viewBox="0 0 24 24"><path d="M4 12h16M7 8l-4 4 4 4m10-8 4 4-4 4"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></symbol>
+  </svg>
+  <header class="bar wrap">
+    <a class="brand" href="#top"><img src="./assets/icon.png" alt="" width="48" height="48">TuckBar <span>收纳栏</span></a>
+    <nav aria-label="页面导航">
+      <a href="#zones">三区整理</a><a href="#spacing">图标间距</a><a href="#settings">通用设置</a><a href="#install">安装</a>
+    </nav>
+    <a class="repo" href="https://github.com/EchoJamie/TuckBar">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div class="intro">
+        <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M8 12h8M11 18h2"/></svg>macOS 菜单栏工具</div>
+        <h1 id="title">把不常用的图标，<br><em>收进收纳栏。</em></h1>
+        <p>日常切换只伸缩菜单栏里的内部边界，不搬运图标。点开收纳栏才看到收纳组，完全隐藏的图标普通展开时依然隐藏。</p>
+        <div class="actions">
+          <a class="primary" href="#install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>获取 TuckBar</a>
+          <a class="text-link" href="#zones">了解功能 <span aria-hidden="true">↓</span></a>
+        </div>
+        <p class="support">macOS {{macOS}} 及以上 <span>·</span> Apple 芯片</p>
+      </div>
+
+      <figure class="showcase" aria-label="TuckBar 菜单栏收起与展开示意">
+        <input class="state-input" type="radio" name="bar-state" id="bar-tucked" checked>
+        <input class="state-input" type="radio" name="bar-state" id="bar-expanded">
+        <div class="hero-screen">
+          <div class="hero-menubar">
+            <span class="menu"><b>访达</b><span>文件</span><span>编辑</span></span>
+            <span class="spacer"></span>
+            <span class="mb-icons">
+              <span class="tucked-group" title="收纳组在 TuckBar 左侧展开">
+                <svg class="glyph" aria-hidden="true"><use href="#i-cloud"/></svg>
+                <svg class="glyph" aria-hidden="true"><use href="#i-note"/></svg>
+                <svg class="glyph" aria-hidden="true"><use href="#i-play"/></svg>
+                <svg class="glyph" aria-hidden="true"><use href="#i-pulse"/></svg>
+                <svg class="glyph" aria-hidden="true"><use href="#i-mic"/></svg>
+              </span>
+              <span class="tray-wrap">
+                <label class="tray-toggle tray-when-tucked" for="bar-expanded" title="点击展开收纳组">
+                  <img class="glyph-img" src="./assets/menubar-tucked.png" alt="TuckBar 图标" width="17" height="17">
+                </label>
+                <label class="tray-toggle tray-when-expanded" for="bar-tucked" title="点击收起收纳组">
+                  <img class="glyph-img" src="./assets/menubar-expanded.png" alt="TuckBar 图标" width="17" height="17">
+                </label>
+                <span class="tray-badge" aria-hidden="true">点击切换</span>
+              </span>
+              <span class="glyph ime">中</span>
+              <svg class="glyph" aria-hidden="true"><use href="#i-chat"/></svg>
+              <svg class="glyph" aria-hidden="true"><use href="#i-music"/></svg>
+              <span class="pct">72%</span>
+              <svg class="glyph" aria-hidden="true"><use href="#i-shield"/></svg>
+              <svg class="glyph" aria-hidden="true"><use href="#i-wifi"/></svg>
+              <svg class="glyph" aria-hidden="true"><use href="#i-battery"/></svg>
+              <svg class="glyph" aria-hidden="true"><use href="#i-control"/></svg>
+            </span>
+            <span class="clock">周一 9:41</span>
+          </div>
+          <div class="state-card">
+            <span class="state-line state-tucked"><b>收起</b>只隐藏收纳组，显示区原样不动</span>
+            <span class="state-line state-expanded"><b>展开</b>收纳组回到 TuckBar 左侧，完全隐藏仍保持隐藏</span>
+          </div>
+        </div>
+        <figcaption>界面示意：点击菜单栏中的 TuckBar 图标切换收起与展开</figcaption>
+      </figure>
+    </section>
+
+    <section id="zones" class="row" aria-labelledby="zones-title">
+      <div>
+        <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v16"/></svg>三区整理</div>
+        <h2 id="zones-title">显示、收纳、完全隐藏，<em>各归各位。</em></h2>
+        <p>在设置窗口里直接拖动排序。显示区常驻菜单栏，收纳区在点开收纳栏时显示，完全隐藏是独立原生组，整理时临时展开供移回。</p>
+      </div>
+      <div class="answers">
+        <details open>
+          <summary>完全隐藏怎样工作？</summary>
+          <p>采用独立原生组，不依赖系统菜单栏显示开关。整理窗口打开时临时展开，可以读取、排序和移回；关闭或最小化后恢复隐藏。</p>
+        </details>
+        <details>
+          <summary>新来的图标放在哪？</summary>
+          <p>按实际出现的区域接纳。已有图标重开时保留记录并关联原分组；实际位置与记录不一致时如实提示，并提供主动整理入口，不在后台搬运图标。</p>
+        </details>
+        <details>
+          <summary>拖动失败会怎样？</summary>
+          <p>调整当场落实并回读真实位置，失败时说明原因，不虚报成功。后台只维护分组记录，不按记录自动移动图标或分隔项。</p>
+        </details>
+        <details>
+          <summary>读取失败或图标离线会丢吗？</summary>
+          <p>不会。收纳栏保留身份、分组与移回入口；图像不可用时继续显示文字占位，不直接丢弃项目。</p>
+        </details>
+      </div>
+    </section>
+
+    <figure class="zone-preview" aria-label="TuckBar 图标整理窗口示意">
+      <div class="mock-window">
+        <div class="mock-title"><span class="dots"><i class="r"></i><i class="y"></i><i class="g"></i></span><span>TuckBar · 收纳栏</span></div>
+        <div class="mock-body">
+          <aside class="mock-side">
+            <div class="mock-brand"><img src="./assets/icon.png" alt="" width="20" height="20">TuckBar</div>
+            <span class="mock-nav active"><svg class="nav-icon" aria-hidden="true"><use href="#i-grid"/></svg>图标整理</span>
+            <span class="mock-nav"><svg class="nav-icon" aria-hidden="true"><use href="#i-spacing"/></svg>图标间距</span>
+            <span class="mock-nav"><svg class="nav-icon" aria-hidden="true"><use href="#i-gear"/></svg>通用</span>
+          </aside>
+          <div class="mock-content">
+            <div class="mock-head"><b>图标整理</b><span class="mock-btn">刷新</span></div>
+            <div class="mock-card">
+              <h4>拖动图标，整理菜单栏</h4>
+              <div class="mock-zone">
+                <div class="mock-zone-head"><b>显示</b><em>10</em><small>始终显示 · TuckBar 也可排序</small></div>
+                <div class="mock-strip">
+                  <img class="glyph-img" src="./assets/menubar-tucked.png" alt="" width="16" height="16">
+                  <span class="glyph ime">中</span>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-chat"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-music"/></svg>
+                  <span class="pct">72%</span>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-shield"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-wifi"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-battery"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-control"/></svg>
+                  <span class="clock">周一 9:41</span>
+                </div>
+              </div>
+              <div class="mock-zone">
+                <div class="mock-zone-head"><b>收纳</b><em>5</em><small>点击 TuckBar 展开</small></div>
+                <div class="mock-strip">
+                  <svg class="glyph" aria-hidden="true"><use href="#i-cloud"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-note"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-play"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-pulse"/></svg>
+                  <svg class="glyph" aria-hidden="true"><use href="#i-mic"/></svg>
+                </div>
+              </div>
+              <div class="mock-zone">
+                <div class="mock-zone-head"><b>完全隐藏</b><em>0</em><small>普通展开仍隐藏 · 整理时可移回</small></div>
+                <div class="mock-strip empty">将无需日常展开的图标拖到这里</div>
+              </div>
+              <p class="mock-note">拖动时空位跟随位置，松手后应用。拖到区域外或按 Esc 取消。TuckBar 可在显示区排序，收纳组在它左侧展开。</p>
+            </div>
+            <div class="mock-section-title">展开与收起</div>
+            <div class="mock-toggles">
+              <span><i class="check">✓</i>点击 TuckBar 图标切换</span>
+              <span><i class="check">✓</i>在菜单栏上下滑动切换</span>
+              <span class="caption">两种方式可独立开启，滑动方向跟随系统滚动设置。右键菜单始终可用。</span>
+              <span><i class="check">✓</i>展开后 10 秒自动收起</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>界面示意：图标整理窗口的三区预览与触发设置</figcaption>
+    </figure>
+
+    <section id="spacing" class="row" aria-labelledby="spacing-title">
+      <div>
+        <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7 8l-4 4 4 4m10-8 4 4-4 4"/></svg>图标间距</div>
+        <h2 id="spacing-title">间距，<em>调到顺手。</em></h2>
+        <p>在设置里直接查看真实菜单栏预览，选紧凑、适中、宽松或自定义 0～12。点击“应用并刷新”后才保存，并自动重新加载菜单栏应用。</p>
+      </div>
+      <div class="answers">
+        <details open>
+          <summary>会重开哪些应用？</summary>
+          <p>自动识别有菜单栏图标的应用并逐个正常重开，Control Center 随后重载，TuckBar 最后重开。应用拒绝退出或存在保存提示时不会强制结束，可以停止后续刷新，或稍后仅重试未完成项。</p>
+        </details>
+        <details>
+          <summary>怎么恢复原来的间距？</summary>
+          <p>以本轮调节为单位：首次实际改值记录起点，本轮内多次应用不会覆盖；离开间距页或关闭窗口即结束本轮。“恢复本轮调整前”可还原到起点。</p>
+        </details>
+        <details>
+          <summary>为什么预览和菜单栏不一样？</summary>
+          <p>选中的是待应用草稿，实际效果以菜单栏为准。“应用并刷新”完成后会重新读取，失败和待刷新项都会逐项列明。</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="settings" class="row" aria-labelledby="settings-title">
+      <div>
+        <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h10m4 0h2M4 16h2m4 0h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg>展开与收起</div>
+        <h2 id="settings-title">点一下，<em>或者滑一下。</em></h2>
+        <p>点击菜单栏的 TuckBar 图标或上下滑动菜单栏即可展开／收起。点击默认开启，滑动默认关闭，两者可独立设置；展开后 10 秒自动收起，右键菜单始终可用。</p>
+      </div>
+      <div class="answers">
+        <details open>
+          <summary>需要哪些权限？</summary>
+          <p>辅助功能用于拖动和调整图标；屏幕录制只用于读取菜单栏区域生成预览，不录制音频、不保存截图。两项就绪后才会检查其他菜单栏管理器，冲突应用退出后自动继续。</p>
+        </details>
+        <details>
+          <summary>界面语言和外观？</summary>
+          <p>通用页提供跟随系统／简体中文／English 的界面语言，以及跟随系统／浅色／深色的外观。选择立即生效并保留，也可以查看只读版本信息。</p>
+        </details>
+        <details>
+          <summary>登录时会弹设置窗口吗？</summary>
+          <p>不会。登录启动后只驻留菜单栏，手动打开仍进入设置。开关读取系统的真实注册状态，首次不会自动开启。</p>
+        </details>
+        <details>
+          <summary>有哪些快捷键？</summary>
+          <p><kbd>⌘,</kbd> 打开设置，<kbd>⌘W</kbd> 关闭窗口，<kbd>⌘H</kbd> 隐藏，<kbd>⌘M</kbd> 最小化；编辑菜单提供撤销／重做与 <kbd>⌘C</kbd>／<kbd>⌘X</kbd>／<kbd>⌘V</kbd>／<kbd>⌘A</kbd>。</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="install" class="row" aria-labelledby="get-title">
+      <div>
+        <div class="eyebrow"><img src="./assets/icon.png" alt="" width="28" height="28">TuckBar 收纳栏</div>
+        <h2 id="get-title">装进菜单栏。</h2>
+        <p>适用于 macOS {{macOS}} 及以上。</p>
+      </div>
+      <div>
+        <p>从 GitHub 发布页下载 DMG，打开镜像，将 TuckBar 拖入「应用程序」。首次启动按界面说明授予辅助功能和屏幕录制权限，并自行退出冲突的菜单栏管理器。</p>
+        <p class="note">使用 Apple Development 签名，未公证。macOS 可能会限制打开下载的应用。</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/EchoJamie/TuckBar/releases">查看发布版本 <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="https://github.com/EchoJamie/TuckBar#运行">从源码构建 <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>© EchoJamie · TuckBar <span class="version">v{{version}}</span></span>
+    <a href="https://github.com/EchoJamie/TuckBar">GitHub</a>
+    <a href="#top">回到顶部 ↑</a>
+  </footer>
+</body>
+</html>

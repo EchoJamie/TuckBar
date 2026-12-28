@@ -1,0 +1,36 @@
+name: 官网构建
+
+on:
+  push:
+    branches: [main]
+    paths: &website-inputs
+      - 'website/**'
+      - 'scripts/build_app.sh'
+      - 'Assets/Brand/**'
+      - 'vercel.json'
+      - '.github/workflows/website-build.yml'
+  pull_request:
+    paths: *website-inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 构建静态站点
+        run: node website/build.mjs

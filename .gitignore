@@ -3,6 +3,7 @@
 /build/
 .swiftpm/
 *.log
+/website/dist/
 
 # macOS and IDE local metadata
 .DS_Store

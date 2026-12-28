@@ -1,0 +1,32 @@
+name: macOS 检查
+
+on:
+  push:
+    branches: [main]
+    paths: &app-inputs
+      - 'Sources/**'
+      - 'Package.swift'
+      - 'scripts/**'
+      - 'Assets/Brand/**'
+      - '.github/workflows/tests.yml'
+  pull_request:
+    paths: *app-inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 运行离线检查与自检
+        run: ./scripts/check.sh
